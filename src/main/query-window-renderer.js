@@ -3,16 +3,9 @@ const { ipcRenderer } = require('electron');
 const inputRow = document.getElementById('input-row');
 const questionInput = document.getElementById('question');
 const askButton = document.getElementById('ask');
-
-const idleState = document.getElementById('idle-state');
-const loadingState = document.getElementById('loading-state');
-const answerState = document.getElementById('answer-state');
-
-const echoedQuestion = document.getElementById('echoed-question');
-const answerText = document.getElementById('answer-text');
-const chip = document.getElementById('chip');
-const chipIcon = document.getElementById('chip-icon');
-const chipLabel = document.getElementById('chip-label');
+const thread = document.getElementById('thread');
+const idlePlaceholder = document.getElementById('idle-placeholder');
+const clearButton = document.getElementById('clear-chat');
 
 const ABSTENTION_ANSWER = "I don't know, I have no record of that.";
 
@@ -28,11 +21,11 @@ const CHIP_STYLES = {
     empty: { bg: 'rgba(255,255,255,0.035)', border: 'rgba(255,255,255,0.07)', text: 'oklch(58% 0.01 60)', label: () => 'checked memory · nothing found' }
 };
 
-function setState(name) {
-    for (const el of [idleState, loadingState, answerState]) {
-        el.classList.toggle('active', el.id === `${name}-state`);
-    }
-}
+// In-memory only: cleared on window close/reload, and by the Clear
+// button. Not persisted, and not the same thing as mybutler's actual
+// fact memory (see query.js) — this is just the visible chat log.
+let conversationHistory = [];
+let loadingEl = null;
 
 function classify(result) {
     if (result.answer.trim() === ABSTENTION_ANSWER) return 'empty';
@@ -40,14 +33,69 @@ function classify(result) {
     return 'general';
 }
 
-function renderChip(kind, factCount) {
+function buildChip(kind, factCount) {
     const style = CHIP_STYLES[kind];
+    const chip = document.createElement('div');
+    chip.className = 'chip';
     chip.style.background = style.bg;
     chip.style.border = `1px solid ${style.border}`;
     chip.style.color = style.text;
-    chipIcon.innerHTML = CHIP_ICONS[kind];
-    chipIcon.style.color = kind === 'memory' ? 'var(--accent)' : 'inherit';
-    chipLabel.textContent = style.label(factCount);
+    const icon = document.createElement('span');
+    icon.innerHTML = CHIP_ICONS[kind];
+    icon.style.color = kind === 'memory' ? 'var(--accent)' : 'inherit';
+    const label = document.createElement('span');
+    label.textContent = style.label(factCount);
+    chip.append(icon, label);
+    return chip;
+}
+
+function appendExchange(question, result) {
+    idlePlaceholder.style.display = 'none';
+
+    const exchange = document.createElement('div');
+    exchange.className = 'exchange';
+
+    const echoed = document.createElement('div');
+    echoed.className = 'echoed-question';
+    echoed.textContent = `“${question}”`;
+
+    const answerText = document.createElement('div');
+    answerText.className = 'answer-text';
+    answerText.textContent = result.answer;
+
+    const kind = classify(result);
+    const chip = buildChip(kind, result.retrievedFacts ? result.retrievedFacts.length : 0);
+
+    exchange.append(echoed, answerText, chip);
+    thread.appendChild(exchange);
+    thread.scrollTop = thread.scrollHeight;
+}
+
+function showLoading() {
+    loadingEl = document.createElement('div');
+    loadingEl.className = 'loading-block';
+    loadingEl.innerHTML = `
+        <div class="loading-label"><div class="dot"></div><span>Thinking&hellip;</span></div>
+        <div class="shimmer" style="width: 92%;"></div>
+        <div class="shimmer" style="width: 68%; animation-delay: 0.15s;"></div>
+    `;
+    idlePlaceholder.style.display = 'none';
+    thread.appendChild(loadingEl);
+    thread.scrollTop = thread.scrollHeight;
+}
+
+function clearLoading() {
+    if (loadingEl) {
+        loadingEl.remove();
+        loadingEl = null;
+    }
+}
+
+function clearChat() {
+    conversationHistory = [];
+    clearLoading();
+    thread.querySelectorAll('.exchange').forEach((el) => el.remove());
+    idlePlaceholder.style.display = 'flex';
 }
 
 function updateAskEnabled() {
@@ -58,21 +106,18 @@ async function ask() {
     const question = questionInput.value.trim();
     if (!question) return;
 
+    questionInput.value = '';
     askButton.disabled = true;
-    setState('loading');
+    showLoading();
 
     try {
-        const result = await ipcRenderer.invoke('run-query', question);
-        echoedQuestion.textContent = `“${question}”`;
-        answerText.textContent = result.answer;
-        const kind = classify(result);
-        renderChip(kind, result.retrievedFacts ? result.retrievedFacts.length : 0);
-        setState('answer');
+        const result = await ipcRenderer.invoke('run-query', question, conversationHistory);
+        clearLoading();
+        appendExchange(question, result);
+        conversationHistory.push({ question, answer: result.answer });
     } catch (err) {
-        echoedQuestion.textContent = `“${question}”`;
-        answerText.textContent = `Something went wrong: ${err.message}`;
-        renderChip('empty', 0);
-        setState('answer');
+        clearLoading();
+        appendExchange(question, { answer: `Something went wrong: ${err.message}`, retrievedFacts: [] });
     } finally {
         updateAskEnabled();
     }
@@ -86,7 +131,12 @@ questionInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') window.close();
 });
 askButton.addEventListener('click', ask);
+clearButton.addEventListener('click', clearChat);
 
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && document.activeElement !== questionInput) window.close();
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        clearChat();
+    }
 });

@@ -5,11 +5,14 @@
 <style>
   :root { --accent: #c9a35f; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
     background: transparent;
     -webkit-app-region: drag;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   input, button, a { -webkit-app-region: no-drag; }
   ::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); }
@@ -77,29 +80,40 @@
   #ask:not(:disabled):hover { background: color-mix(in oklch, var(--accent) 26%, transparent); transform: translateY(-1px); }
   #ask:not(:disabled):active { transform: scale(0.94) translateY(0); }
 
-  .body { flex: 1; min-height: 0; padding: 18px 22px; display: flex; flex-direction: column; overflow: hidden; }
-  .state { display: none; }
-  .state.active { display: flex; }
+  .body { flex: 1; min-height: 0; padding: 16px 22px; display: flex; flex-direction: column; overflow: hidden; }
 
-  #idle-state {
-    flex: 1; flex-direction: column; align-items: center; justify-content: center;
+  #thread {
+    flex: 1; min-height: 0; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 18px;
+    padding-right: 4px;
+    -webkit-app-region: no-drag;
+  }
+  #thread::-webkit-scrollbar { width: 6px; }
+  #thread::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
+  #thread::-webkit-scrollbar-track { background: transparent; }
+
+  #idle-placeholder {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; gap: 14px;
   }
-  #idle-state .mark-large { font-size: 40px; line-height: 1; opacity: 0.85; }
-  #idle-state p { font-size: 13px; line-height: 1.6; color: oklch(74% 0.01 60); max-width: 300px; margin: 0; }
+  #idle-placeholder .mark-large { font-size: 40px; line-height: 1; opacity: 0.85; }
+  #idle-placeholder p { font-size: 13px; line-height: 1.6; color: oklch(74% 0.01 60); max-width: 300px; margin: 0; }
 
-  #loading-state { flex: 1; flex-direction: column; justify-content: center; gap: 12px; max-width: 380px; }
-  .loading-label { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .exchange { display: flex; flex-direction: column; gap: 10px; animation: fade-up 260ms cubic-bezier(.2,.8,.2,1) both; }
+  .exchange .echoed-question { font-size: 12.5px; color: oklch(56% 0.012 60); font-style: italic; }
+  .exchange .answer-text {
+    font-size: 15px; line-height: 1.6; color: oklch(93% 0.008 60);
+    white-space: normal; overflow-wrap: break-word; word-break: break-word;
+  }
+  .chip { flex-shrink: 0; display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 999px; margin-top: 2px; }
+  .chip svg { flex-shrink: 0; }
+  .chip span { font-size: 11px; }
+
+  .loading-block { display: flex; flex-direction: column; gap: 12px; max-width: 380px; }
+  .loading-label { display: flex; align-items: center; gap: 8px; }
   .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: breathe 1s ease-in-out infinite; }
   .loading-label span { font-size: 12px; color: oklch(62% 0.01 60); }
   .shimmer { height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(255,255,255,0.14) 50%, rgba(255,255,255,0.06) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
-
-  #answer-state { flex-direction: column; gap: 12px; min-height: 0; animation: fade-up 300ms cubic-bezier(.2,.8,.2,1) both; }
-  #echoed-question { font-size: 12.5px; color: oklch(56% 0.012 60); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #answer-text { font-size: 15.5px; line-height: 1.65; color: oklch(93% 0.008 60); overflow-y: auto; }
-  .chip { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 999px; margin-top: 2px; }
-  .chip svg { flex-shrink: 0; }
-  .chip span { font-size: 11px; }
 
   .footer {
     flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
@@ -108,9 +122,11 @@
   .footer .brand { display: flex; align-items: center; gap: 6px; }
   .footer .brand span:last-child { font-size: 10.5px; color: oklch(50% 0.01 60); letter-spacing: 0.02em; }
   .footer .hints { display: flex; align-items: center; gap: 14px; }
-  .hint { display: flex; align-items: center; gap: 5px; }
+  .hint { display: flex; align-items: center; gap: 5px; cursor: default; }
+  .hint.clickable { cursor: pointer; background: none; border: none; padding: 0; }
+  .hint.clickable:hover .hint-label { color: oklch(70% 0.01 60); }
   .kbd { font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); color: rgba(235,230,222,0.55); }
-  .hint span:last-child { font-size: 10.5px; color: oklch(50% 0.01 60); }
+  .hint-label { font-size: 10.5px; color: oklch(50% 0.01 60); transition: color 120ms ease; }
 </style>
 </head>
 <body>
@@ -128,26 +144,10 @@
     </div>
 
     <div class="body">
-      <div id="idle-state" class="state active">
-        <span class="mark-large">🎩</span>
-        <p>Private and local. If I don't know something, I'll say so &mdash; never a guess.</p>
-      </div>
-
-      <div id="loading-state" class="state">
-        <div class="loading-label">
-          <div class="dot"></div>
-          <span>Thinking&hellip;</span>
-        </div>
-        <div class="shimmer" style="width: 92%;"></div>
-        <div class="shimmer" style="width: 68%; animation-delay: 0.15s;"></div>
-      </div>
-
-      <div id="answer-state" class="state">
-        <div id="echoed-question"></div>
-        <div id="answer-text"></div>
-        <div class="chip" id="chip">
-          <span id="chip-icon"></span>
-          <span id="chip-label"></span>
+      <div id="thread">
+        <div id="idle-placeholder">
+          <span class="mark-large">🎩</span>
+          <p>Private and local. If I don't know something, I'll say so &mdash; never a guess.</p>
         </div>
       </div>
     </div>
@@ -158,8 +158,9 @@
         <span>mybutler</span>
       </div>
       <div class="hints">
-        <div class="hint"><span class="kbd">&crarr;</span><span>Ask</span></div>
-        <div class="hint"><span class="kbd">esc</span><span>Close</span></div>
+        <div class="hint"><span class="kbd">&crarr;</span><span class="hint-label">Ask</span></div>
+        <button class="hint clickable" id="clear-chat"><span class="kbd">&#8984;K</span><span class="hint-label">Clear</span></button>
+        <div class="hint"><span class="kbd">esc</span><span class="hint-label">Close</span></div>
       </div>
     </div>
   </div>

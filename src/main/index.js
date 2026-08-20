@@ -49,18 +49,35 @@ function openQueryWindow() {
         return;
     }
     queryWindow = new BrowserWindow({
-        width: 560,
-        height: 420,
+        // Larger than the 560x420 panel drawn in query-window.html so the
+        // panel's drop shadow has room to render without the window's own
+        // edge clipping it (that clipping was showing up as scrollbars).
+        width: 640,
+        height: 500,
         title: 'Ask mybutler',
         frame: false,
         transparent: true,
-        hasShadow: true,
+        backgroundColor: '#00000000',
+        // hasShadow:true was casting macOS's native shadow around the
+        // full rectangular window bounds (640x500), which doesn't match
+        // the smaller rounded panel drawn inside it (560x420, 18px
+        // radius) — that mismatch was the "weird black outline" artifact.
+        // The panel already draws its own correctly-shaped CSS box-shadow;
+        // the native one was redundant and wrong-shaped on top of it.
+        hasShadow: false,
         resizable: false,
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false
         }
     });
+    // No setAlwaysOnTop here: a newly created/shown window is already the
+    // frontmost window on macOS, which is all "on top when opened" needs.
+    // 'screen-saver'-level pinning (tried earlier) kept it above literally
+    // everything even after losing focus, and also visually corrupted the
+    // transparent/rounded-corner window (compositor glitches at that
+    // window level). Normal window layering already does the right thing:
+    // recedes behind whatever the user focuses next.
     queryWindow.loadFile(path.join(__dirname, 'query-window.html'));
     queryWindow.on('closed', () => {
         queryWindow = null;
@@ -121,7 +138,7 @@ app.whenReady().then(async () => {
     tray.setTitle('🎩');
     rebuildTrayMenu();
 
-    ipcMain.handle('run-query', async (event, question) => answerQuery(db, coreMemory, question));
+    ipcMain.handle('run-query', async (event, question, history) => answerQuery(db, coreMemory, question, history));
 
     if (CAPTURE_ENABLED) {
         await capture.startCapture(db, CAPTURE_FPS);
