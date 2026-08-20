@@ -69,9 +69,14 @@ function tableExists(db: Database.Database, name: string): boolean {
 // below) that the stale type package doesn't declare yet.
 type OpenOptions = Database.Options & { allowExtension?: boolean };
 
-function openDatabase(): Database.Database {
-    fs.mkdirSync(BUTLER_DIR, { recursive: true });
-    const db = new Database(DB_PATH, { allowExtension: true } as OpenOptions);
+// dbPath is overridable so tests can pass ':memory:' and get the exact
+// same schema real usage gets, instead of a hand-maintained copy that can
+// drift from SCHEMA_V1.
+function openDatabase(dbPath: string = DB_PATH): Database.Database {
+    if (dbPath !== ':memory:') {
+        fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    const db = new Database(dbPath, { allowExtension: true } as OpenOptions);
     sqliteVec.load(db);
     db.pragma('journal_mode = WAL');
 

@@ -8,6 +8,8 @@
     "build": "tsc && node -e \"require('fs').copyFileSync('src/renderer/query-window/query-window.html', 'dist/renderer/query-window/query-window.html')\"",
     "watch": "tsc -w",
     "start": "bun run build && electron .",
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.test.json",
     "postinstall": "electron-rebuild -f -w better-sqlite3"
   },
   "dependencies": {
@@ -17,6 +19,7 @@
   "devDependencies": {
     "@electron/rebuild": "3.7.1",
     "@types/better-sqlite3": "9.6.0",
+    "@types/bun": "1.3.14",
     "@types/node": "26.2.0",
     "electron": "33.2.1",
     "typescript": "7.0.2"
