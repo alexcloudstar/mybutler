@@ -2,45 +2,20 @@ const { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage } = require('electr
 const path = require('path');
 
 const { openDatabase, DB_PATH } = require('./db');
-const { isPaused, setPaused } = require('./control');
-const capture = require('./capture');
-const ocr = require('./ocr');
-const { runConsolidationPass, DEFAULT_RETENTION_DAYS, DEFAULT_MAX_FACTS } = require('./consolidate');
 const { answerQuery } = require('./query');
 const { CoreMemory } = require('./core-memory');
+const { extractAndStoreFacts } = require('./memory-writer');
 
-const CAPTURE_FPS = 1;
-const CONSOLIDATE_INTERVAL_MS = 5 * 60 * 1000;
 const CORE_MEMORY_CAPACITY = 100;
-
-// Paused deliberately (see docs/status.md): focusing on the always-available
-// ask-anything surface first rather than shipping capture + chat at once.
-// The capture/consolidate code is left intact, not deleted — same schema,
-// same pipeline, ready to re-enable. Query/chat works fully without it
-// (retrieval just returns no facts and the model correctly abstains).
-const CAPTURE_ENABLED = false;
 
 let db;
 let coreMemory;
 let tray;
 let queryWindow = null;
-let consolidateTimer = null;
 
 function statusText() {
-    if (!CAPTURE_ENABLED) {
-        const factCount = db.prepare('SELECT COUNT(*) AS c FROM facts').get().c;
-        return [`Screen memory: disabled (chat-first phase)`, `Facts: ${factCount}`].join('\n');
-    }
-    const paused = isPaused(db);
-    const eventCount = db.prepare('SELECT COUNT(*) AS c FROM events').get().c;
-    const unconsolidated = db.prepare('SELECT COUNT(*) AS c FROM events WHERE consolidated = 0').get().c;
-    const pendingPurge = db.prepare('SELECT COUNT(*) AS c FROM events WHERE consolidated = 1 AND ocr_text IS NOT NULL').get().c;
     const factCount = db.prepare('SELECT COUNT(*) AS c FROM facts').get().c;
-    return [
-        `Capture: ${paused ? 'PAUSED' : 'running'}`,
-        `Events: ${eventCount} total, ${unconsolidated} awaiting consolidation, ${pendingPurge} within retention window`,
-        `Facts: ${factCount}`
-    ].join('\n');
+    return [`Facts remembered: ${factCount}`].join('\n');
 }
 
 function openQueryWindow() {
@@ -62,8 +37,6 @@ function openQueryWindow() {
         // full rectangular window bounds (640x500), which doesn't match
         // the smaller rounded panel drawn inside it (560x420, 18px
         // radius) — that mismatch was the "weird black outline" artifact.
-        // The panel already draws its own correctly-shaped CSS box-shadow;
-        // the native one was redundant and wrong-shaped on top of it.
         hasShadow: false,
         resizable: false,
         webPreferences: {
@@ -88,38 +61,11 @@ function rebuildTrayMenu() {
     const items = [
         { label: statusText(), enabled: false },
         { type: 'separator' },
-        { label: 'Ask...', click: openQueryWindow }
+        { label: 'Ask...', click: openQueryWindow },
+        { type: 'separator' },
+        { label: 'Quit', click: () => app.quit() }
     ];
-
-    if (CAPTURE_ENABLED) {
-        const paused = isPaused(db);
-        items.push({
-            label: paused ? 'Resume capture' : 'Pause capture',
-            click: () => {
-                setPaused(db, !paused);
-                rebuildTrayMenu();
-            }
-        });
-    }
-
-    items.push({ type: 'separator' }, { label: 'Quit', click: () => app.quit() });
     tray.setContextMenu(Menu.buildFromTemplate(items));
-}
-
-async function startConsolidationLoop() {
-    const tick = async () => {
-        try {
-            const processed = await runConsolidationPass(db, coreMemory, { retentionDays: DEFAULT_RETENTION_DAYS, maxFacts: DEFAULT_MAX_FACTS });
-            if (processed > 0) {
-                console.log(`[consolidate] processed ${processed} event(s)`);
-                rebuildTrayMenu();
-            }
-        } catch (err) {
-            console.error('[consolidate] pass failed:', err);
-        }
-    };
-    await tick();
-    consolidateTimer = setInterval(tick, CONSOLIDATE_INTERVAL_MS);
 }
 
 app.whenReady().then(async () => {
@@ -138,12 +84,21 @@ app.whenReady().then(async () => {
     tray.setTitle('🎩');
     rebuildTrayMenu();
 
-    ipcMain.handle('run-query', async (event, question, history) => answerQuery(db, coreMemory, question, history));
-
-    if (CAPTURE_ENABLED) {
-        await capture.startCapture(db, CAPTURE_FPS);
-        await startConsolidationLoop();
-    }
+    ipcMain.handle('run-query', async (event, question, history) => {
+        const result = await answerQuery(db, coreMemory, question, history);
+        // Fire-and-forget: extraction is a write-path concern and must
+        // never add latency to the answer the user is actually waiting
+        // on. Errors are logged inside extractAndStoreFacts itself, not
+        // swallowed silently and not allowed to surface as a broken
+        // answer for a request that already succeeded.
+        extractAndStoreFacts(db, coreMemory, question).then((stored) => {
+            if (stored > 0) {
+                console.log(`[memory] stored ${stored} new fact(s) from this message`);
+                rebuildTrayMenu();
+            }
+        }).catch((err) => console.error('[memory] extraction pipeline failed:', err));
+        return result;
+    });
 
     setInterval(rebuildTrayMenu, 15000);
 });
@@ -153,9 +108,6 @@ app.on('window-all-closed', (event) => {
     event.preventDefault();
 });
 
-app.on('before-quit', async () => {
-    if (consolidateTimer) clearInterval(consolidateTimer);
-    if (CAPTURE_ENABLED) capture.stopCapture();
-    await ocr.terminate();
+app.on('before-quit', () => {
     if (db) db.close();
 });

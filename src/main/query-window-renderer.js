@@ -27,6 +27,17 @@ const CHIP_STYLES = {
 let conversationHistory = [];
 let loadingEl = null;
 
+// isAsking blocks a second submission while one is in flight (Enter
+// doesn't check the Ask button's disabled state on its own, so without
+// this two requests could run concurrently and clobber the shared
+// loadingEl reference — one loading indicator would get orphaned in the
+// DOM forever while the other's response rendered). requestGeneration
+// invalidates any in-flight request when the user clears the chat, so a
+// response that arrives after a clear gets silently discarded instead of
+// rendering into what's supposed to be an empty thread.
+let isAsking = false;
+let requestGeneration = 0;
+
 function classify(result) {
     if (result.answer.trim() === ABSTENTION_ANSWER) return 'empty';
     if (result.retrievedFacts && result.retrievedFacts.length > 0) return 'memory';
@@ -92,34 +103,45 @@ function clearLoading() {
 }
 
 function clearChat() {
+    requestGeneration++; // invalidate any in-flight request
+    isAsking = false;
     conversationHistory = [];
     clearLoading();
     thread.querySelectorAll('.exchange').forEach((el) => el.remove());
     idlePlaceholder.style.display = 'flex';
+    updateAskEnabled();
 }
 
 function updateAskEnabled() {
-    askButton.disabled = questionInput.value.trim().length === 0;
+    askButton.disabled = isAsking || questionInput.value.trim().length === 0;
 }
 
 async function ask() {
+    if (isAsking) return;
     const question = questionInput.value.trim();
     if (!question) return;
 
+    const myGeneration = requestGeneration;
+    isAsking = true;
     questionInput.value = '';
-    askButton.disabled = true;
+    updateAskEnabled();
     showLoading();
 
     try {
         const result = await ipcRenderer.invoke('run-query', question, conversationHistory);
+        if (myGeneration !== requestGeneration) return; // chat was cleared while this was in flight
         clearLoading();
         appendExchange(question, result);
         conversationHistory.push({ question, answer: result.answer });
     } catch (err) {
+        if (myGeneration !== requestGeneration) return;
         clearLoading();
         appendExchange(question, { answer: `Something went wrong: ${err.message}`, retrievedFacts: [] });
     } finally {
-        updateAskEnabled();
+        if (myGeneration === requestGeneration) {
+            isAsking = false;
+            updateAskEnabled();
+        }
     }
 }
 
