@@ -30,10 +30,10 @@ function keywordSearch(db: Database.Database, query: string, limit: number): Fac
 }
 
 /**
- * Exact KNN via sqlite-vec's vec0 table — compiled, SIMD-accelerated
+ * Exact KNN via sqlite-vec's vec0 table: compiled, SIMD-accelerated
  * distance computation inside SQLite, instead of decoding every embedding
  * BLOB into a JS array and looping in interpreted code. Still O(n) (vec0
- * is brute-force, not an ANN index — see docs/architecture.md for why
+ * is brute-force, not an ANN index; see docs/architecture.md for why
  * that's the right tradeoff here), just a much faster constant factor.
  */
 function vectorSearch(db: Database.Database, queryEmbedding: number[], limit: number): Fact[] {

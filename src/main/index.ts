@@ -40,7 +40,7 @@ function openQueryWindow(): void {
         // hasShadow:true was casting macOS's native shadow around the
         // full rectangular window bounds (640x500), which doesn't match
         // the smaller rounded panel drawn inside it (560x420, 18px
-        // radius) — that mismatch was the "weird black outline" artifact.
+        // radius); that mismatch was the "weird black outline" artifact.
         hasShadow: false,
         resizable: false,
         webPreferences: {
@@ -117,7 +117,7 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
     // Menu-bar app: stay alive with no windows open. Electron's
     // window-all-closed listener takes no event and has no preventable
-    // default here — merely having a listener registered is what
+    // default here: merely having a listener registered is what
     // suppresses the automatic quit-on-last-window-closed behavior.
 });
 

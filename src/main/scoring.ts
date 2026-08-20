@@ -8,11 +8,11 @@ import { Fact } from './types';
 //
 // score = confidence x recencyDecay x frequencyBoost
 //   - confidence: how sure the extraction was (0-1, already stored)
-//   - recencyDecay: exponential falloff since created_at — older facts are
+//   - recencyDecay: exponential falloff since created_at. Older facts are
 //     statistically more likely to be stale ("meeting is Thursday" from
 //     3 weeks ago probably isn't true anymore). Long half-life (14 days)
 //     so it only meaningfully discounts genuinely old facts.
-//   - frequencyBoost: log-scaled reinforcement from access_count — a fact
+//   - frequencyBoost: log-scaled reinforcement from access_count. A fact
 //     that keeps getting retrieved/confirmed is more likely to still
 //     matter than one touched once and never again.
 export const RECENCY_HALF_LIFE_DAYS = 14;

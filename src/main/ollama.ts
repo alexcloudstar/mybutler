@@ -28,7 +28,7 @@ type GenerateBody = {
 };
 
 // fetch() rejects with a generic "fetch failed" TypeError when nothing is
-// listening on the port at all (Ollama not installed/not running) — that's
+// listening on the port at all (Ollama not installed/not running). That's
 // indistinguishable from any other network hiccup unless we catch it here
 // and say what's actually going on, since callers just surface err.message
 // straight to the user.
@@ -50,12 +50,12 @@ async function post(path: string, body: unknown): Promise<Response> {
  * extraction, thinking tokens compete with the actual JSON output for a
  * limited prediction budget and can truncate it to nothing; callers doing
  * extraction should pass `think: false`. Open-ended query answering keeps
- * it on by default — it's what caught an identity-ambiguity case correctly
+ * it on by default. It's what caught an identity-ambiguity case correctly
  * during the Swift V0's eval.
  *
  * `jsonSchema`, when provided, is passed as Ollama's `format` field
  * verbatim. The bare string "json" only constrains output to *some* valid
- * JSON value, not a specific shape — asked for an array of facts, a model
+ * JSON value, not a specific shape: asked for an array of facts, a model
  * will emit a single fact object and stop, since that's already valid
  * JSON. A real schema (e.g. {type:"array", items:{...}}) forces the
  * actual shape at the grammar level. This was the fix that mattered most

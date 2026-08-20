@@ -33,15 +33,15 @@ const CHIP_STYLES: Record<ChipKind, ChipStyle> = {
 
 // In-memory only: cleared on window close/reload, and by the Clear
 // button. Not persisted, and not the same thing as mybutler's actual
-// fact memory (see query.js) — this is just the visible chat log.
+// fact memory (see query.js): this is just the visible chat log.
 let conversationHistory: ConversationTurn[] = [];
 let loadingEl: HTMLDivElement | null = null;
 
-// isAsking blocks a second submission while one is in flight (Enter
+// isAsking blocks a second submission while one is in flight. Enter
 // doesn't check the Ask button's disabled state on its own, so without
 // this two requests could run concurrently and clobber the shared
-// loadingEl reference — one loading indicator would get orphaned in the
-// DOM forever while the other's response rendered). requestGeneration
+// loadingEl reference, orphaning one loading indicator in the DOM
+// forever while the other's response rendered. requestGeneration
 // invalidates any in-flight request when the user clears the chat, so a
 // response that arrives after a clear gets silently discarded instead of
 // rendering into what's supposed to be an empty thread.
@@ -149,7 +149,7 @@ async function ask(): Promise<void> {
         const message = err instanceof Error ? err.message : String(err);
         // Ollama down is common enough (not installed, forgot to start it)
         // that it gets its own clean message instead of the generic
-        // "Something went wrong" wrapper — see ollama.ts's post() helper.
+        // "Something went wrong" wrapper. See ollama.ts's post() helper.
         const answer = message.includes("Ollama isn't running") ? "Ollama isn't running. Start it, then try again." : `Something went wrong: ${message}`;
         appendExchange(question, { answer, retrievedFacts: [], abstained: false });
     } finally {

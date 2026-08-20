@@ -7,7 +7,7 @@ import { generate, embed } from './ollama';
 import { scoreFact } from './scoring';
 import { Fact } from './types';
 
-// ~33MB of facts+embeddings at this size — see docs/architecture.md.
+// ~33MB of facts+embeddings at this size; see docs/architecture.md.
 export const DEFAULT_MAX_FACTS = 10000;
 
 type ExtractedFact = { entity: string; claim: string; confidence: number };
@@ -33,7 +33,7 @@ function extractionPrompt(userMessage: string): string {
 Rules:
 - Only extract facts EXPLICITLY stated by the user in this message. Never infer, guess, or use outside knowledge.
 - Do NOT extract general knowledge, trivia, or facts that don't relate to the user's own context, even if the message mentions them.
-- Each fact needs an entity (who or what it's about — often "the user", but can be a person/project/thing they mentioned), a short self-contained claim, and a confidence from 0.0 to 1.0 (1.0 only for clear, unambiguous statements).
+- Each fact needs an entity (who or what it's about, often "the user" but can be a person/project/thing they mentioned), a short self-contained claim, and a confidence from 0.0 to 1.0 (1.0 only for clear, unambiguous statements).
 - If there is nothing fact-worthy here (a greeting, a general-knowledge question, small talk, a question with no new information in it), respond with exactly: []
 - Respond with ONLY a JSON array, no prose, no markdown fences.
 
@@ -96,7 +96,7 @@ function pruneToCapacity(db: Database.Database, coreMemory: CoreMemory | null, m
 /**
  * Distills a single chat message into facts and stores them. Meant to be
  * called fire-and-forget, after the answer for that message has already
- * been returned to the UI — extraction is a write-path concern and has no
+ * been returned to the UI. Extraction is a write-path concern and has no
  * business adding latency to the read path the user is actually waiting
  * on. Errors are logged, never thrown into the caller's fire-and-forget
  * call (see index.js), so a bad extraction never surfaces as a broken
@@ -122,7 +122,7 @@ export async function extractAndStoreFacts(db: Database.Database, coreMemory: Co
 
     // Embedding is the only part of this loop that's actually I/O (an
     // HTTP round trip to Ollama), so it's the only part worth running
-    // concurrently — the DB writes below stay sequential since
+    // concurrently. The DB writes below stay sequential since
     // better-sqlite3 is synchronous anyway. allSettled keeps one bad
     // embedding from taking down the rest of the batch.
     const embedded = await Promise.allSettled(

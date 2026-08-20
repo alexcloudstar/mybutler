@@ -4,7 +4,7 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import * as sqliteVec from 'sqlite-vec';
 
-// Separate data directory from the screen-recording variant (~/.butler) —
+// Separate data directory from the screen-recording variant (~/.butler):
 // these are two independent app variants now, not meant to share a DB file.
 const BUTLER_DIR: string = path.join(os.homedir(), '.mybutler');
 const DB_PATH: string = path.join(BUTLER_DIR, 'memory.sqlite');
@@ -13,7 +13,7 @@ const EMBEDDING_DIM: number = 768; // nomic-embed-text
 
 // last_accessed_at + access_count drive the self-weighting memory score
 // (recency decay x frequency reinforcement, applied at retrieval time in
-// retrieval.js) — see docs/architecture.md for the reasoning.
+// retrieval.js); see docs/architecture.md for the reasoning.
 const SCHEMA_V1: string = `
 CREATE TABLE facts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +51,7 @@ END;
 -- sqlite-vec virtual table: exact (not approximate) KNN over embeddings,
 -- compiled + SIMD-accelerated. Replaces a hand-rolled JS brute-force loop
 -- that decoded every embedding BLOB and computed cosine similarity in
--- interpreted code — same O(n) algorithm, much faster constant factor,
+-- interpreted code: same O(n) algorithm, much faster constant factor,
 -- and exact search is the right tradeoff at personal-memory scale (an
 -- approximate/ANN index risks silently missing the correct fact).
 CREATE VIRTUAL TABLE vec_facts USING vec0(

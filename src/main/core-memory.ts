@@ -7,15 +7,15 @@ type HeapEntry = { factId: number; score: number; fact: Fact };
  * Bounded min-heap keeping the top-K facts by score, indexed by fact id
  * for O(log k) updates (not just inserts). This is the "core" memory tier
  * from the original architecture research: a small, always-current set of
- * the most important facts, available with zero retrieval cost — no FTS5
+ * the most important facts, available with zero retrieval cost: no FTS5
  * query, no vector search, just read the heap.
  *
  * Why a min-heap for a "top-K max" structure: the root is always the
  * WEAKEST member of the current top-K. A new fact only needs comparing
- * against that one weakest member to decide in/out — O(log k) either way,
+ * against that one weakest member to decide in/out, O(log k) either way,
  * instead of re-sorting or re-scanning the whole set.
  *
- * This is NOT the primary retrieval mechanism — it has no notion of
+ * This is NOT the primary retrieval mechanism: it has no notion of
  * relevance to a specific query, only a query-independent importance
  * score. See scoring.js and retrieval.js for the query-time ranking.
  */
@@ -105,7 +105,7 @@ export class CoreMemory {
         }
     }
 
-    /** Rebuild from scratch — call once at startup against the DB. */
+    /** Rebuild from scratch: call once at startup against the DB. */
     static fromFacts(facts: Fact[], capacity: number = 100): CoreMemory {
         const core = new CoreMemory(capacity);
         const now = Date.now();
