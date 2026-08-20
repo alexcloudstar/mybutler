@@ -36,17 +36,20 @@ const CHIP_STYLES: Record<ChipKind, ChipStyle> = {
 // fact memory (see query.js): this is just the visible chat log.
 let conversationHistory: ConversationTurn[] = [];
 let loadingEl: HTMLDivElement | null = null;
+let queuedEl: HTMLDivElement | null = null;
 
-// isAsking blocks a second submission while one is in flight. Enter
-// doesn't check the Ask button's disabled state on its own, so without
-// this two requests could run concurrently and clobber the shared
-// loadingEl reference, orphaning one loading indicator in the DOM
-// forever while the other's response rendered. requestGeneration
-// invalidates any in-flight request when the user clears the chat, so a
-// response that arrives after a clear gets silently discarded instead of
-// rendering into what's supposed to be an empty thread.
+// isAsking tracks whether a request is in flight, but no longer blocks
+// new submissions: those get pushed onto pendingQuestions instead and
+// auto-sent, one at a time, as each prior answer comes back. Still only
+// one request runs at a time (runAsk isn't reentrant while isAsking is
+// true) so the shared loadingEl reference is never fought over by two
+// in-flight requests. requestGeneration invalidates any in-flight or
+// queued request when the user clears the chat, so nothing queued
+// before a clear gets silently sent into what's supposed to be an empty
+// thread.
 let isAsking = false;
 let requestGeneration = 0;
+const pendingQuestions: string[] = [];
 
 function classify(result: QueryResult): ChipKind {
     if (result.abstained) return 'empty';
@@ -92,14 +95,23 @@ function appendExchange(question: string, result: QueryResult): void {
     thread.scrollTop = thread.scrollHeight;
 }
 
-function showLoading(): void {
+function showLoading(question: string): void {
     loadingEl = document.createElement('div');
     loadingEl.className = 'loading-block';
-    loadingEl.innerHTML = `
+
+    const echoed = document.createElement('div');
+    echoed.className = 'echoed-question';
+    echoed.textContent = `“${question}”`;
+    loadingEl.appendChild(echoed);
+
+    const rest = document.createElement('div');
+    rest.innerHTML = `
         <div class="loading-label"><div class="dot"></div><span>Thinking&hellip;</span></div>
         <div class="shimmer" style="width: 92%;"></div>
         <div class="shimmer" style="width: 68%; animation-delay: 0.15s;"></div>
     `;
+    loadingEl.append(...rest.childNodes);
+
     idlePlaceholder.style.display = 'none';
     thread.appendChild(loadingEl);
     thread.scrollTop = thread.scrollHeight;
@@ -112,30 +124,45 @@ function clearLoading(): void {
     }
 }
 
+function renderQueue(): void {
+    if (queuedEl) {
+        queuedEl.remove();
+        queuedEl = null;
+    }
+    if (pendingQuestions.length === 0) return;
+
+    queuedEl = document.createElement('div');
+    queuedEl.className = 'queued-list';
+    for (const question of pendingQuestions) {
+        const item = document.createElement('div');
+        item.className = 'queued-item';
+        item.textContent = `Queued: “${question}”`;
+        queuedEl.appendChild(item);
+    }
+    thread.appendChild(queuedEl);
+    thread.scrollTop = thread.scrollHeight;
+}
+
 function clearChat(): void {
-    requestGeneration++; // invalidate any in-flight request
+    requestGeneration++; // invalidate any in-flight or queued request
     isAsking = false;
+    pendingQuestions.length = 0;
     conversationHistory = [];
     clearLoading();
+    renderQueue();
     thread.querySelectorAll('.exchange').forEach((el) => el.remove());
     idlePlaceholder.style.display = 'flex';
     updateAskEnabled();
 }
 
 function updateAskEnabled(): void {
-    askButton.disabled = isAsking || questionInput.value.trim().length === 0;
+    askButton.disabled = questionInput.value.trim().length === 0;
 }
 
-async function ask(): Promise<void> {
-    if (isAsking) return;
-    const question = questionInput.value.trim();
-    if (!question) return;
-
+async function runAsk(question: string): Promise<void> {
     const myGeneration = requestGeneration;
     isAsking = true;
-    questionInput.value = '';
-    updateAskEnabled();
-    showLoading();
+    showLoading(question);
 
     try {
         const result = await window.butler.runQuery(question, conversationHistory);
@@ -155,9 +182,27 @@ async function ask(): Promise<void> {
     } finally {
         if (myGeneration === requestGeneration) {
             isAsking = false;
-            updateAskEnabled();
+            const next = pendingQuestions.shift();
+            if (next !== undefined) {
+                renderQueue();
+                runAsk(next);
+            }
         }
     }
+}
+
+function ask(): void {
+    const question = questionInput.value.trim();
+    if (!question) return;
+    questionInput.value = '';
+    updateAskEnabled();
+
+    if (isAsking) {
+        pendingQuestions.push(question);
+        renderQueue();
+        return;
+    }
+    runAsk(question);
 }
 
 questionInput.addEventListener('input', updateAskEnabled);

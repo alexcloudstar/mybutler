@@ -24,6 +24,12 @@ function statusText(): string {
 
 function openQueryWindow(): void {
     if (queryWindow) {
+        // .focus() alone doesn't reliably raise the window when another
+        // app is active: this is a dock-hidden agent app (app.dock.hide()),
+        // so macOS won't hand it activation without being asked explicitly.
+        if (process.platform === 'darwin') app.focus({ steal: true });
+        if (queryWindow.isMinimized()) queryWindow.restore();
+        queryWindow.show();
         queryWindow.focus();
         return;
     }
