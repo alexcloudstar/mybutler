@@ -1,25 +1,59 @@
-# butler
+# mybutler
 
-A local-first personal assistant. Ask it anything, privately — no account, no rate limit, no data leaving your machine. It's built toward remembering what you've seen on screen too, but that layer is currently paused in favor of getting the core ask-anything experience right first.
+**Ask anything, privately. No account, no cloud, no limits.**
 
-## Why this exists
+mybutler is a local-first AI assistant that lives in your menu bar. It answers through a local model running on your own machine via [Ollama](https://ollama.com), and it never sends a single question anywhere else.
 
-ChatGPT has limits. This doesn't. ChatGPT asks you to log in. This doesn't. ChatGPT and Claude's desktop apps are still someone else's server. This is yours: no account, no cloud, no data leaving your computer, works fully offline once Ollama and a model are installed. It's also no context switching — a floating assistant, not a browser tab or a separate app you have to go open.
+## The problem with every other AI assistant
 
-## Status
+ChatGPT, Claude's desktop app, Gemini: all of them are somebody else's server. Every question you ask leaves your machine the moment you hit enter. You need an account. You hit rate limits on the free tier. Your data becomes part of a product you don't control.
 
-**Chat-first phase.** Screen capture (the ambient memory layer) exists in this codebase (`src/main/capture.js` and related files) but is deliberately paused (`CAPTURE_ENABLED = false` in `src/main/index.js`) — not scrapped, just not gating the first thing that ships. The query/chat surface works fully on its own: hybrid retrieval + a local Ollama model, with a strict prompt that makes it say "I don't know" rather than guess when memory has nothing relevant.
+mybutler works differently.
 
-## Requirements
+| | mybutler | ChatGPT / Claude desktop |
+|---|---|---|
+| Account required | No | Yes |
+| Your data leaves your machine | Never | Every message |
+| Rate limits | None, it's your hardware | Yes, on free tiers |
+| Works offline | Yes, after setup | No |
+| Ongoing cost | Free, local compute | Free tier limits, paid plans for more |
 
-- [Ollama](https://ollama.com), running locally, with a reasoning model (`qwen3:14b` by default) and an embedding model (`nomic-embed-text`) pulled
-- [Bun](https://bun.sh)
+## What it does
 
-## Install & run
+**Answers privately.** Every question is handled by a model running locally through Ollama. Nothing you type is sent anywhere.
+
+**Remembers what matters.** mybutler builds a memory of facts as you use it, and scores each one by relevance, recency, and how often it actually gets used. The facts that still matter stay easy to find. You never manage this by hand.
+
+**Tells you when it doesn't know.** If the answer isn't in memory, mybutler says so instead of guessing. No invented facts about you, no confident nonsense.
+
+**Stays out of your way.** One click from the menu bar. No tab to hunt for, no app to remember to open.
+
+## How it works
+
+mybutler runs as an Electron menu bar app. When you ask a question, it searches your local memory two ways at once: keyword search (SQLite FTS5) and semantic search (`sqlite-vec`), then merges the results. The relevant facts get compressed into a short, focused summary before a local model (`qwen3:14b` by default) answers, so the model only ever sees what's actually relevant, not your whole memory at once.
+
+## Get started
 
 ```
 bun install
 bun run start
 ```
 
-`butler` runs as a menu bar app (🎩). Click **Ask...** to query it.
+You'll need [Ollama](https://ollama.com) running locally, with a reasoning model (`qwen3:14b`) and an embedding model (`nomic-embed-text`) pulled. mybutler opens as a menu bar icon (🎩). Click **Ask** to start.
+
+## What's next
+
+mybutler is provider-agnostic by design. Local is the default. Cloud is always something you turn on, never something that happens without asking.
+
+- **Claude via API**, for anyone who wants to bring their own key.
+- **Claude via a local Claude Code process**, so people who already pay for a Claude subscription get frontier-model answers without a second bill.
+
+## Questions
+
+**Is it free?** Yes. It runs on your own hardware with your own local models. No subscription for the core assistant.
+
+**Does it need the internet?** Only once, to install Ollama and pull a model. After that, it works fully offline.
+
+**What models does it support?** Any Ollama-compatible model. `qwen3:14b` and `nomic-embed-text` are the defaults, and both are configurable.
+
+**Is my data really private?** Yes. Nothing you ask, and nothing mybutler remembers, leaves your machine unless you explicitly turn on a cloud provider.

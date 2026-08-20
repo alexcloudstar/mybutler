@@ -3,18 +3,167 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { font-family: -apple-system, sans-serif; margin: 0; padding: 16px; background: #1e1e1e; color: #eee; }
-  #question { width: 100%; box-sizing: border-box; padding: 8px; font-size: 14px; }
-  #ask { margin-top: 8px; padding: 6px 14px; }
-  #answer { margin-top: 16px; white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
-  #status { margin-top: 8px; font-size: 11px; color: #888; }
+  :root { --accent: #c9a35f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    background: transparent;
+    -webkit-app-region: drag;
+  }
+  input, button, a { -webkit-app-region: no-drag; }
+  ::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); }
+
+  @keyframes panel-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+  }
+
+  .panel {
+    width: 560px;
+    height: 420px;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(165deg, oklch(21.5% 0.016 58) 0%, oklch(14.5% 0.012 55) 62%, oklch(12.5% 0.011 55) 100%);
+    border: 1px solid rgba(255,255,255,0.085);
+    border-radius: 18px;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.6), 0 4px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06);
+    overflow: hidden;
+    position: relative;
+    animation: panel-in 320ms cubic-bezier(.2,.8,.2,1) both;
+  }
+  .rim-glow {
+    position: absolute; top: 0; left: 10%; right: 10%; height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--accent) 40%, transparent), transparent);
+    opacity: 0.5;
+  }
+  .input-row {
+    display: flex; align-items: center; gap: 12px;
+    margin: 14px 14px 0; padding: 12px 14px;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,0.07);
+    background: rgba(255,255,255,0.025); flex-shrink: 0;
+    transition: box-shadow 180ms ease, border-color 180ms ease;
+  }
+  .input-row.is-focused {
+    border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 14%, transparent);
+  }
+  .mark { flex-shrink: 0; font-size: 17px; line-height: 1; filter: grayscale(0.15); -webkit-app-region: no-drag; }
+  #question {
+    flex: 1; min-width: 0; background: transparent; border: none;
+    color: oklch(94% 0.008 60); font-size: 15.5px; font-family: inherit; padding: 4px 0;
+  }
+  #question::placeholder { color: rgba(235,230,222,0.32); }
+  #question:focus { outline: none; }
+  #ask {
+    width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; border: none;
+    background: color-mix(in oklch, var(--accent) 18%, transparent); color: var(--accent);
+    display: flex; align-items: center; justify-content: center; padding: 0;
+    transition: background 140ms ease, transform 100ms ease; cursor: pointer;
+  }
+  #ask:disabled { opacity: 0.25; cursor: default; }
+  #ask:not(:disabled):hover { background: color-mix(in oklch, var(--accent) 26%, transparent); transform: translateY(-1px); }
+  #ask:not(:disabled):active { transform: scale(0.94) translateY(0); }
+
+  .body { flex: 1; min-height: 0; padding: 18px 22px; display: flex; flex-direction: column; overflow: hidden; }
+  .state { display: none; }
+  .state.active { display: flex; }
+
+  #idle-state {
+    flex: 1; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 14px;
+  }
+  #idle-state .mark-large { font-size: 40px; line-height: 1; opacity: 0.85; }
+  #idle-state p { font-size: 13px; line-height: 1.6; color: oklch(74% 0.01 60); max-width: 300px; margin: 0; }
+
+  #loading-state { flex: 1; flex-direction: column; justify-content: center; gap: 12px; max-width: 380px; }
+  .loading-label { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: breathe 1s ease-in-out infinite; }
+  .loading-label span { font-size: 12px; color: oklch(62% 0.01 60); }
+  .shimmer { height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,255,255,0.06) 25%, rgba(255,255,255,0.14) 50%, rgba(255,255,255,0.06) 75%); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+
+  #answer-state { flex-direction: column; gap: 12px; min-height: 0; animation: fade-up 300ms cubic-bezier(.2,.8,.2,1) both; }
+  #echoed-question { font-size: 12.5px; color: oklch(56% 0.012 60); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #answer-text { font-size: 15.5px; line-height: 1.65; color: oklch(93% 0.008 60); overflow-y: auto; }
+  .chip { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; border-radius: 999px; margin-top: 2px; }
+  .chip svg { flex-shrink: 0; }
+  .chip span { font-size: 11px; }
+
+  .footer {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 18px; border-top: 1px solid rgba(255,255,255,0.055);
+  }
+  .footer .brand { display: flex; align-items: center; gap: 6px; }
+  .footer .brand span:last-child { font-size: 10.5px; color: oklch(50% 0.01 60); letter-spacing: 0.02em; }
+  .footer .hints { display: flex; align-items: center; gap: 14px; }
+  .hint { display: flex; align-items: center; gap: 5px; }
+  .kbd { font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); color: rgba(235,230,222,0.55); }
+  .hint span:last-child { font-size: 10.5px; color: oklch(50% 0.01 60); }
 </style>
 </head>
 <body>
-  <input id="question" type="text" placeholder="Ask what butler remembers..." autofocus />
-  <button id="ask">Ask</button>
-  <div id="status"></div>
-  <div id="answer"></div>
+  <div class="panel">
+    <div class="rim-glow"></div>
+
+    <div class="input-row" id="input-row">
+      <span class="mark">🎩</span>
+      <input id="question" type="text" placeholder="Ask anything, or ask what I remember..." autofocus />
+      <button id="ask" aria-label="Ask" disabled>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <path d="M8 13V3M8 3L3.5 7.5M8 3l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="body">
+      <div id="idle-state" class="state active">
+        <span class="mark-large">🎩</span>
+        <p>Private and local. If I don't know something, I'll say so &mdash; never a guess.</p>
+      </div>
+
+      <div id="loading-state" class="state">
+        <div class="loading-label">
+          <div class="dot"></div>
+          <span>Thinking&hellip;</span>
+        </div>
+        <div class="shimmer" style="width: 92%;"></div>
+        <div class="shimmer" style="width: 68%; animation-delay: 0.15s;"></div>
+      </div>
+
+      <div id="answer-state" class="state">
+        <div id="echoed-question"></div>
+        <div id="answer-text"></div>
+        <div class="chip" id="chip">
+          <span id="chip-icon"></span>
+          <span id="chip-label"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="brand">
+        <span style="font-size: 11px; line-height: 1; opacity: 0.7;">🎩</span>
+        <span>mybutler</span>
+      </div>
+      <div class="hints">
+        <div class="hint"><span class="kbd">&crarr;</span><span>Ask</span></div>
+        <div class="hint"><span class="kbd">esc</span><span>Close</span></div>
+      </div>
+    </div>
+  </div>
+
   <script src="query-window-renderer.js"></script>
 </body>
 </html>

@@ -49,9 +49,13 @@ function openQueryWindow() {
         return;
     }
     queryWindow = new BrowserWindow({
-        width: 480,
-        height: 360,
-        title: 'Ask butler',
+        width: 560,
+        height: 420,
+        title: 'Ask mybutler',
+        frame: false,
+        transparent: true,
+        hasShadow: true,
+        resizable: false,
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false
