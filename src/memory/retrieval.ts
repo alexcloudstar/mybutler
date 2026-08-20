@@ -9,12 +9,38 @@ import { Fact, RetrievedFact } from '../shared/types';
 const RRF_K = 60;
 const MIN_CONFIDENCE = 0.3;
 
+// Calibrated against nomic-embed-text on this app's fact store: genuinely
+// on-topic matches landed at distance 11-19, completely off-topic ones at
+// 20.8+, a clean gap. Recalibrate if EMBEDDING_MODEL (ollama.ts) changes.
+const MAX_VECTOR_DISTANCE = 20;
+
+// Words too common to mean anything as a match signal ("and", "what");
+// left in, they OR into the FTS query below and match almost every fact
+// in the store regardless of topic.
+const FTS_STOPWORDS = new Set([
+    'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was', 'one', 'our',
+    'out', 'get', 'has', 'him', 'his', 'how', 'now', 'see', 'two', 'way', 'who', 'did', 'its',
+    'let', 'put', 'say', 'she', 'too', 'use', 'what', 'when', 'with', 'that', 'this', 'from',
+    'have', 'been', 'were', 'they', 'will', 'your', 'about', 'which', 'there', 'does', 'is',
+    'am', 'be', 'to', 'of', 'in', 'on', 'it', 'as', 'at', 's'
+]);
+
 type VecMatch = { fact_id: number; distance: number };
 
-function sanitizeForFTS(query: string): string {
-    const tokens = query.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+// Exported for regression testing: this filtering is what stands between
+// "relevant memory" and "every fact in the store", so it needs coverage
+// independent of a real database (see retrieval.test.ts).
+export function sanitizeForFTS(query: string): string {
+    const tokens = query
+        .split(/[^a-zA-Z0-9]+/)
+        .filter(Boolean)
+        .filter((t) => t.length > 1 && !FTS_STOPWORDS.has(t.toLowerCase()));
     if (tokens.length === 0) return '';
     return tokens.map((t) => `"${t}"`).join(' OR ');
+}
+
+export function withinVectorDistance(match: VecMatch): boolean {
+    return match.distance <= MAX_VECTOR_DISTANCE;
 }
 
 function keywordSearch(db: Database.Database, query: string, limit: number): Fact[] {
@@ -40,7 +66,7 @@ function vectorSearch(db: Database.Database, queryEmbedding: number[], limit: nu
     const encoded = encode(queryEmbedding);
     const matches = db.prepare<[Buffer, number], VecMatch>(`
         SELECT fact_id, distance FROM vec_facts WHERE embedding MATCH ? AND k = ? ORDER BY distance
-    `).all(encoded, limit);
+    `).all(encoded, limit).filter(withinVectorDistance);
     if (matches.length === 0) return [];
 
     const ids = matches.map((m) => m.fact_id);
