@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3';
 
 import { CoreMemory } from './core-memory';
-import { encode } from './embedding-codec';
-import { embed } from './ollama';
+import { encode } from '../db/embedding-codec';
+import { embed } from '../llm/ollama';
 import { scoreFact } from './scoring';
-import { Fact, RetrievedFact } from './types';
+import { Fact, RetrievedFact } from '../shared/types';
 
 const RRF_K = 60;
 const MIN_CONFIDENCE = 0.3;

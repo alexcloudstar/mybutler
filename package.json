@@ -5,7 +5,7 @@
   "private": true,
   "main": "dist/main/index.js",
   "scripts": {
-    "build": "tsc && node -e \"require('fs').copyFileSync('src/main/query-window.html', 'dist/main/query-window.html')\"",
+    "build": "tsc && node -e \"require('fs').copyFileSync('src/renderer/query-window/query-window.html', 'dist/renderer/query-window/query-window.html')\"",
     "watch": "tsc -w",
     "start": "bun run build && electron .",
     "postinstall": "electron-rebuild -f -w better-sqlite3"

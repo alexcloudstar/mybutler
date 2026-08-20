@@ -1,5 +1,5 @@
 import { scoreFact } from './scoring';
-import { Fact } from './types';
+import { Fact } from '../shared/types';
 
 type HeapEntry = { factId: number; score: number; fact: Fact };
 

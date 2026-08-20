@@ -1,11 +1,11 @@
 import Database from 'better-sqlite3';
 
 import { CoreMemory } from './core-memory';
-import { encode } from './embedding-codec';
-import { logger } from './logger';
-import { generate, embed } from './ollama';
+import { encode } from '../db/embedding-codec';
+import { logger } from '../shared/logger';
+import { generate, embed } from '../llm/ollama';
 import { scoreFact } from './scoring';
-import { Fact } from './types';
+import { Fact } from '../shared/types';
 
 // ~33MB of facts+embeddings at this size; see docs/architecture.md.
 export const DEFAULT_MAX_FACTS = 10000;

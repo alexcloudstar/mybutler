@@ -1,4 +1,4 @@
-import { Fact } from './types';
+import { Fact } from '../shared/types';
 
 // Self-weighting memory score: how "important" a fact is right now,
 // independent of any specific query. Same formula drives three things:

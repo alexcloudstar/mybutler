@@ -2,9 +2,9 @@ import { app } from 'electron';
 import type Database from 'better-sqlite3';
 
 import { generate } from './ollama';
-import { search, compress } from './retrieval';
-import type { CoreMemory } from './core-memory';
-import type { ConversationTurn, QueryResult } from './types';
+import { search, compress } from '../memory/retrieval';
+import type { CoreMemory } from '../memory/core-memory';
+import type { ConversationTurn, QueryResult } from '../shared/types';
 
 const MAX_HISTORY_TURNS = 6;
 // app.isPackaged is Electron's own dev-vs-production signal: true only

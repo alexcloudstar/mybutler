@@ -1,4 +1,4 @@
-import { logger } from './logger';
+import { logger } from '../shared/logger';
 
 const BASE_URL = 'http://localhost:11434';
 const REASONING_MODEL = 'qwen3:14b';

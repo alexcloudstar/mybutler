@@ -3,12 +3,12 @@ import type { MenuItemConstructorOptions, IpcMainInvokeEvent } from 'electron';
 import path from 'path';
 import type Database from 'better-sqlite3';
 
-import { openDatabase, DB_PATH } from './db';
-import { logger } from './logger';
-import { answerQuery } from './query';
-import { CoreMemory } from './core-memory';
-import { extractAndStoreFacts } from './memory-writer';
-import type { Fact, ConversationTurn } from './types';
+import { openDatabase, DB_PATH } from '../db/db';
+import { logger } from '../shared/logger';
+import { answerQuery } from '../llm/query';
+import { CoreMemory } from '../memory/core-memory';
+import { extractAndStoreFacts } from '../memory/memory-writer';
+import type { Fact, ConversationTurn } from '../shared/types';
 
 const CORE_MEMORY_CAPACITY = 100;
 
@@ -62,7 +62,7 @@ function openQueryWindow(): void {
     // transparent/rounded-corner window (compositor glitches at that
     // window level). Normal window layering already does the right thing:
     // recedes behind whatever the user focuses next.
-    queryWindow.loadFile(path.join(__dirname, 'query-window.html'));
+    queryWindow.loadFile(path.join(__dirname, '..', 'renderer', 'query-window', 'query-window.html'));
     queryWindow.on('closed', () => {
         queryWindow = null;
     });
