@@ -1,20 +1,26 @@
-const { embed } = require('./ollama');
-const { encode } = require('./embedding-codec');
-const { scoreFact } = require('./scoring');
+import Database from 'better-sqlite3';
+
+import { CoreMemory } from './core-memory';
+import { encode } from './embedding-codec';
+import { embed } from './ollama';
+import { scoreFact } from './scoring';
+import { Fact, RetrievedFact } from './types';
 
 const RRF_K = 60;
 const MIN_CONFIDENCE = 0.3;
 
-function sanitizeForFTS(query) {
+type VecMatch = { fact_id: number; distance: number };
+
+function sanitizeForFTS(query: string): string {
     const tokens = query.split(/[^a-zA-Z0-9]+/).filter(Boolean);
     if (tokens.length === 0) return '';
     return tokens.map((t) => `"${t}"`).join(' OR ');
 }
 
-function keywordSearch(db, query, limit) {
+function keywordSearch(db: Database.Database, query: string, limit: number): Fact[] {
     const ftsQuery = sanitizeForFTS(query);
     if (!ftsQuery) return [];
-    return db.prepare(`
+    return db.prepare<[string, number], Fact>(`
         SELECT facts.* FROM facts
         JOIN facts_fts ON facts.id = facts_fts.rowid
         WHERE facts_fts MATCH ?
@@ -30,25 +36,25 @@ function keywordSearch(db, query, limit) {
  * is brute-force, not an ANN index — see docs/architecture.md for why
  * that's the right tradeoff here), just a much faster constant factor.
  */
-function vectorSearch(db, queryEmbedding, limit) {
+function vectorSearch(db: Database.Database, queryEmbedding: number[], limit: number): Fact[] {
     const encoded = encode(queryEmbedding);
-    const matches = db.prepare(`
+    const matches = db.prepare<[Buffer, number], VecMatch>(`
         SELECT fact_id, distance FROM vec_facts WHERE embedding MATCH ? AND k = ? ORDER BY distance
     `).all(encoded, limit);
     if (matches.length === 0) return [];
 
     const ids = matches.map((m) => m.fact_id);
     const placeholders = ids.map(() => '?').join(',');
-    const facts = db.prepare(`SELECT * FROM facts WHERE id IN (${placeholders})`).all(...ids);
-    const byId = new Map(facts.map((f) => [f.id, f]));
-    return ids.map((id) => byId.get(id)).filter(Boolean);
+    const facts = db.prepare<number[], Fact>(`SELECT * FROM facts WHERE id IN (${placeholders})`).all(...ids);
+    const byId = new Map<number, Fact>(facts.map((f) => [f.id, f]));
+    return ids.map((id) => byId.get(id)).filter((f): f is Fact => Boolean(f));
 }
 
-function recordAccess(db, coreMemory, factId) {
+function recordAccess(db: Database.Database, coreMemory: CoreMemory | null, factId: number): void {
     const now = new Date().toISOString();
     db.prepare(`UPDATE facts SET access_count = access_count + 1, last_accessed_at = ? WHERE id = ?`).run(now, factId);
     if (coreMemory) {
-        const updated = db.prepare(`SELECT * FROM facts WHERE id = ?`).get(factId);
+        const updated = db.prepare<[number], Fact>(`SELECT * FROM facts WHERE id = ?`).get(factId);
         if (updated) coreMemory.upsert(updated);
     }
 }
@@ -61,15 +67,15 @@ function recordAccess(db, coreMemory, factId) {
  * never-confirmed ones. Facts that make the final cut have their access
  * tracked, which is what makes the weighting self-updating over time.
  */
-async function search(db, coreMemory, query, limit = 8) {
+export async function search(db: Database.Database, coreMemory: CoreMemory | null, query: string, limit: number = 8): Promise<RetrievedFact[]> {
     const keywordRanked = keywordSearch(db, query, 20);
     const queryEmbedding = await embed(query);
     const vectorRanked = vectorSearch(db, queryEmbedding, 20);
 
-    const rrfScores = new Map();
-    const factsById = new Map();
+    const rrfScores = new Map<number, number>();
+    const factsById = new Map<number, Fact>();
 
-    const accumulate = (ranked) => {
+    const accumulate = (ranked: Fact[]): void => {
         ranked.forEach((fact, rank) => {
             rrfScores.set(fact.id, (rrfScores.get(fact.id) || 0) + 1 / (RRF_K + rank + 1));
             factsById.set(fact.id, fact);
@@ -80,9 +86,9 @@ async function search(db, coreMemory, query, limit = 8) {
 
     const now = Date.now();
     const results = [...rrfScores.entries()]
-        .filter(([id]) => (factsById.get(id).confidence || 0) >= MIN_CONFIDENCE)
+        .filter(([id]) => ((factsById.get(id) as Fact).confidence || 0) >= MIN_CONFIDENCE)
         .map(([id, rrfScore]) => {
-            const fact = factsById.get(id);
+            const fact = factsById.get(id) as Fact;
             return { fact, score: rrfScore * scoreFact(fact, now) };
         })
         .sort((a, b) => b.score - a.score)
@@ -99,11 +105,9 @@ async function search(db, coreMemory, query, limit = 8) {
  * Renders retrieved facts into a compact, dense block instead of handing
  * the LLM raw table rows (ids, embeddings, RRF scores).
  */
-function compress(retrieved) {
+export function compress(retrieved: RetrievedFact[]): string {
     if (retrieved.length === 0) return '(no relevant facts found in memory)';
     return retrieved
         .map(({ fact }) => `- ${fact.entity}: ${fact.claim} [confidence ${Math.round(fact.confidence * 100)}%, recorded ${fact.created_at}]`)
         .join('\n');
 }
-
-module.exports = { search, compress };

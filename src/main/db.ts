@@ -1,20 +1,20 @@
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const Database = require('better-sqlite3');
-const sqliteVec = require('sqlite-vec');
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import Database from 'better-sqlite3';
+import * as sqliteVec from 'sqlite-vec';
 
 // Separate data directory from the screen-recording variant (~/.butler) —
 // these are two independent app variants now, not meant to share a DB file.
-const BUTLER_DIR = path.join(os.homedir(), '.mybutler');
-const DB_PATH = path.join(BUTLER_DIR, 'memory.sqlite');
+const BUTLER_DIR: string = path.join(os.homedir(), '.mybutler');
+const DB_PATH: string = path.join(BUTLER_DIR, 'memory.sqlite');
 
-const EMBEDDING_DIM = 768; // nomic-embed-text
+const EMBEDDING_DIM: number = 768; // nomic-embed-text
 
 // last_accessed_at + access_count drive the self-weighting memory score
 // (recency decay x frequency reinforcement, applied at retrieval time in
 // retrieval.js) — see docs/architecture.md for the reasoning.
-const SCHEMA_V1 = `
+const SCHEMA_V1: string = `
 CREATE TABLE facts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity TEXT NOT NULL,
@@ -60,13 +60,18 @@ CREATE VIRTUAL TABLE vec_facts USING vec0(
 );
 `;
 
-function tableExists(db, name) {
+function tableExists(db: Database.Database, name: string): boolean {
     return !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name);
 }
 
-function openDatabase() {
+// @types/better-sqlite3 (9.6.0) lags the installed better-sqlite3 (11.8.1);
+// allowExtension is a real runtime option (required for sqliteVec.load
+// below) that the stale type package doesn't declare yet.
+type OpenOptions = Database.Options & { allowExtension?: boolean };
+
+function openDatabase(): Database.Database {
     fs.mkdirSync(BUTLER_DIR, { recursive: true });
-    const db = new Database(DB_PATH, { allowExtension: true });
+    const db = new Database(DB_PATH, { allowExtension: true } as OpenOptions);
     sqliteVec.load(db);
     db.pragma('journal_mode = WAL');
 
@@ -77,4 +82,4 @@ function openDatabase() {
     return db;
 }
 
-module.exports = { openDatabase, DB_PATH, BUTLER_DIR, EMBEDDING_DIM };
+export { openDatabase, DB_PATH, BUTLER_DIR, EMBEDDING_DIM };

@@ -9,6 +9,22 @@ const EMBEDDING_MODEL = 'nomic-embed-text';
 // sets this explicitly instead of trusting the default.
 const CONTEXT_WINDOW = 16384;
 
+type GenerateOptions = {
+    prompt: string;
+    model?: string;
+    jsonSchema?: object | null;
+    think?: boolean;
+};
+
+type GenerateBody = {
+    model: string;
+    prompt: string;
+    stream: boolean;
+    think: boolean;
+    options: { num_ctx: number };
+    format?: object;
+};
+
 /**
  * `think` controls qwen3's hybrid reasoning mode. For structured
  * extraction, thinking tokens compete with the actual JSON output for a
@@ -25,8 +41,8 @@ const CONTEXT_WINDOW = 16384;
  * actual shape at the grammar level. This was the fix that mattered most
  * in the Swift V0's eval.
  */
-async function generate({ prompt, model = REASONING_MODEL, jsonSchema = null, think = true }) {
-    const body = {
+async function generate({ prompt, model = REASONING_MODEL, jsonSchema = null, think = true }: GenerateOptions): Promise<string> {
+    const body: GenerateBody = {
         model,
         prompt,
         stream: false,
@@ -45,14 +61,14 @@ async function generate({ prompt, model = REASONING_MODEL, jsonSchema = null, th
     if (!response.ok) {
         throw new Error(`Ollama HTTP error: ${response.status}`);
     }
-    const data = await response.json();
-    if (typeof data.response !== 'string') {
+    const data: unknown = await response.json();
+    if (typeof (data as { response?: unknown }).response !== 'string') {
         throw new Error(`Ollama returned an unexpected response: ${JSON.stringify(data).slice(0, 200)}`);
     }
-    return data.response;
+    return (data as { response: string }).response;
 }
 
-async function embed(text, model = EMBEDDING_MODEL) {
+async function embed(text: string, model: string = EMBEDDING_MODEL): Promise<number[]> {
     const response = await fetch(`${BASE_URL}/api/embeddings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -61,11 +77,11 @@ async function embed(text, model = EMBEDDING_MODEL) {
     if (!response.ok) {
         throw new Error(`Ollama HTTP error: ${response.status}`);
     }
-    const data = await response.json();
-    if (!Array.isArray(data.embedding)) {
+    const data: unknown = await response.json();
+    if (!Array.isArray((data as { embedding?: unknown }).embedding)) {
         throw new Error(`Ollama returned an unexpected embedding response: ${JSON.stringify(data).slice(0, 200)}`);
     }
-    return data.embedding;
+    return (data as { embedding: number[] }).embedding;
 }
 
-module.exports = { generate, embed, REASONING_MODEL, EMBEDDING_MODEL };
+export { generate, embed, REASONING_MODEL, EMBEDDING_MODEL };

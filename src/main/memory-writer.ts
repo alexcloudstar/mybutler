@@ -1,11 +1,17 @@
-const { generate, embed } = require('./ollama');
-const { encode } = require('./embedding-codec');
-const { scoreFact } = require('./scoring');
+import Database from 'better-sqlite3';
+
+import { CoreMemory } from './core-memory';
+import { encode } from './embedding-codec';
+import { generate, embed } from './ollama';
+import { scoreFact } from './scoring';
+import { Fact } from './types';
 
 // ~33MB of facts+embeddings at this size — see docs/architecture.md.
-const DEFAULT_MAX_FACTS = 10000;
+export const DEFAULT_MAX_FACTS = 10000;
 
-function extractedFactsSchema() {
+type ExtractedFact = { entity: string; claim: string; confidence: number };
+
+function extractedFactsSchema(): object {
     return {
         type: 'array',
         items: {
@@ -20,7 +26,7 @@ function extractedFactsSchema() {
     };
 }
 
-function extractionPrompt(userMessage) {
+function extractionPrompt(userMessage: string): string {
     return `The user just said the following to a private local assistant. Extract any facts they explicitly stated that are worth remembering for later (their own preferences, history, ongoing projects, or external facts they shared about themselves or people/things they mentioned).
 
 Rules:
@@ -39,37 +45,38 @@ User's message: "${userMessage}"`;
  * bare fact object. Cheap insurance against the model deviating from
  * the JSON Schema.
  */
-function parseFacts(raw) {
+function parseFacts(raw: string): ExtractedFact[] {
     const trimmed = raw.trim();
-    let parsed;
+    let parsed: unknown;
     try {
         parsed = JSON.parse(trimmed);
     } catch (err) {
         throw new Error(`Model response was not valid JSON: ${trimmed.slice(0, 200)}`);
     }
 
-    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed)) return parsed as ExtractedFact[];
     if (parsed && typeof parsed === 'object') {
-        if (Object.keys(parsed).length === 0) return [];
-        const arrayValue = Object.values(parsed).find((v) => Array.isArray(v));
-        if (arrayValue) return arrayValue;
-        if ('entity' in parsed && 'claim' in parsed) return [parsed];
+        const obj = parsed as Record<string, unknown>;
+        if (Object.keys(obj).length === 0) return [];
+        const arrayValue = Object.values(obj).find((v) => Array.isArray(v));
+        if (arrayValue) return arrayValue as ExtractedFact[];
+        if ('entity' in obj && 'claim' in obj) return [obj as unknown as ExtractedFact];
     }
     throw new Error(`Model response had no array field or fact shape: ${trimmed.slice(0, 200)}`);
 }
 
-function pruneToCapacity(db, coreMemory, maxFacts) {
-    const count = db.prepare(`SELECT COUNT(*) AS c FROM facts`).get().c;
+function pruneToCapacity(db: Database.Database, coreMemory: CoreMemory | null, maxFacts: number): number {
+    const count = db.prepare<[], { c: number }>(`SELECT COUNT(*) AS c FROM facts`).get()!.c;
     const over = count - maxFacts;
     if (over <= 0) return 0;
 
-    const all = db.prepare(`SELECT * FROM facts`).all();
+    const all = db.prepare<[], Fact>(`SELECT * FROM facts`).all();
     const now = Date.now();
     all.sort((a, b) => scoreFact(a, now) - scoreFact(b, now));
     const toEvict = all.slice(0, over);
 
-    const deleteFact = db.prepare(`DELETE FROM facts WHERE id = ?`);
-    const deleteVector = db.prepare(`DELETE FROM vec_facts WHERE fact_id = ?`);
+    const deleteFact = db.prepare<[number]>(`DELETE FROM facts WHERE id = ?`);
+    const deleteVector = db.prepare<[bigint]>(`DELETE FROM vec_facts WHERE fact_id = ?`);
     db.transaction(() => {
         for (const fact of toEvict) {
             deleteFact.run(fact.id);
@@ -90,23 +97,23 @@ function pruneToCapacity(db, coreMemory, maxFacts) {
  * call (see index.js), so a bad extraction never surfaces as a broken
  * answer.
  */
-async function extractAndStoreFacts(db, coreMemory, userMessage, { maxFacts = DEFAULT_MAX_FACTS } = {}) {
-    let facts;
+export async function extractAndStoreFacts(db: Database.Database, coreMemory: CoreMemory | null, userMessage: string, { maxFacts = DEFAULT_MAX_FACTS }: { maxFacts?: number } = {}): Promise<number> {
+    let facts: ExtractedFact[];
     try {
         const raw = await generate({ prompt: extractionPrompt(userMessage), jsonSchema: extractedFactsSchema(), think: false });
         facts = parseFacts(raw);
     } catch (err) {
-        console.error('[memory] extraction failed:', err.message);
+        console.error('[memory] extraction failed:', err instanceof Error ? err.message : String(err));
         return 0;
     }
 
     if (facts.length === 0) return 0;
 
-    const insertFact = db.prepare(`
+    const insertFact = db.prepare<[string, string, number, string, string]>(`
         INSERT INTO facts (entity, claim, confidence, created_at, last_accessed_at, access_count)
         VALUES (?, ?, ?, ?, ?, 0)
     `);
-    const insertVector = db.prepare(`INSERT INTO vec_facts (fact_id, embedding) VALUES (?, ?)`);
+    const insertVector = db.prepare<[bigint, Buffer]>(`INSERT INTO vec_facts (fact_id, embedding) VALUES (?, ?)`);
 
     let stored = 0;
     for (const extracted of facts) {
@@ -120,13 +127,20 @@ async function extractAndStoreFacts(db, coreMemory, userMessage, { maxFacts = DE
             const factRow = db.transaction(() => {
                 const info = insertFact.run(extracted.entity, extracted.claim, confidence, createdAt, createdAt);
                 insertVector.run(BigInt(info.lastInsertRowid), encoded);
-                return { id: info.lastInsertRowid, entity: extracted.entity, claim: extracted.claim, confidence, created_at: createdAt, access_count: 0 };
+                return {
+                    id: Number(info.lastInsertRowid),
+                    entity: extracted.entity,
+                    claim: extracted.claim,
+                    confidence,
+                    created_at: createdAt,
+                    access_count: 0
+                } as Fact;
             })();
 
             if (coreMemory) coreMemory.upsert(factRow);
             stored++;
         } catch (err) {
-            console.error('[memory] failed to store fact:', err.message);
+            console.error('[memory] failed to store fact:', err instanceof Error ? err.message : String(err));
         }
     }
 
@@ -137,5 +151,3 @@ async function extractAndStoreFacts(db, coreMemory, userMessage, { maxFacts = DE
 
     return stored;
 }
-
-module.exports = { extractAndStoreFacts, DEFAULT_MAX_FACTS };

@@ -1,4 +1,7 @@
-const { scoreFact } = require('./scoring');
+import { scoreFact } from './scoring';
+import { Fact } from './types';
+
+type HeapEntry = { factId: number; score: number; fact: Fact };
 
 /**
  * Bounded min-heap keeping the top-K facts by score, indexed by fact id
@@ -16,24 +19,28 @@ const { scoreFact } = require('./scoring');
  * relevance to a specific query, only a query-independent importance
  * score. See scoring.js and retrieval.js for the query-time ranking.
  */
-class CoreMemory {
-    constructor(capacity = 100) {
+export class CoreMemory {
+    capacity: number;
+    heap: HeapEntry[];
+    indexById: Map<number, number>;
+
+    constructor(capacity: number = 100) {
         this.capacity = capacity;
         this.heap = []; // [{ factId, score, fact }]
         this.indexById = new Map(); // factId -> index in this.heap
     }
 
-    size() {
+    size(): number {
         return this.heap.length;
     }
 
-    _swap(i, j) {
+    _swap(i: number, j: number): void {
         [this.heap[i], this.heap[j]] = [this.heap[j], this.heap[i]];
         this.indexById.set(this.heap[i].factId, i);
         this.indexById.set(this.heap[j].factId, j);
     }
 
-    _siftUp(i) {
+    _siftUp(i: number): void {
         while (i > 0) {
             const parent = (i - 1) >> 1;
             if (this.heap[parent].score <= this.heap[i].score) break;
@@ -42,7 +49,7 @@ class CoreMemory {
         }
     }
 
-    _siftDown(i) {
+    _siftDown(i: number): void {
         const n = this.heap.length;
         while (true) {
             const left = 2 * i + 1;
@@ -57,7 +64,7 @@ class CoreMemory {
     }
 
     /** Insert or update a fact's position given its current score. */
-    upsert(fact, now = Date.now()) {
+    upsert(fact: Fact, now: number = Date.now()): void {
         const score = scoreFact(fact, now);
         const existingIndex = this.indexById.get(fact.id);
 
@@ -85,7 +92,7 @@ class CoreMemory {
         }
     }
 
-    remove(factId) {
+    remove(factId: number): void {
         const index = this.indexById.get(factId);
         if (index === undefined) return;
         const last = this.heap.length - 1;
@@ -99,17 +106,15 @@ class CoreMemory {
     }
 
     /** All facts currently in the core set, highest score first. */
-    topFacts() {
+    topFacts(): Fact[] {
         return [...this.heap].sort((a, b) => b.score - a.score).map((entry) => entry.fact);
     }
 
     /** Rebuild from scratch — call once at startup against the DB. */
-    static fromFacts(facts, capacity = 100) {
+    static fromFacts(facts: Fact[], capacity: number = 100): CoreMemory {
         const core = new CoreMemory(capacity);
         const now = Date.now();
         for (const fact of facts) core.upsert(fact, now);
         return core;
     }
 }
-
-module.exports = { CoreMemory };

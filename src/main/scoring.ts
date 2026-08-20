@@ -1,7 +1,9 @@
+import { Fact } from './types';
+
 // Self-weighting memory score: how "important" a fact is right now,
 // independent of any specific query. Same formula drives three things:
 //   - re-ranking retrieval results (blended with query relevance)
-//   - which facts stay in the fast, no-query "core" set (core-memory.js)
+//   - which facts stay in the fast, no-query "core" set (core-memory.ts)
 //   - which facts get evicted first when the store exceeds MAX_FACTS
 //
 // score = confidence x recencyDecay x frequencyBoost
@@ -13,13 +15,11 @@
 //   - frequencyBoost: log-scaled reinforcement from access_count — a fact
 //     that keeps getting retrieved/confirmed is more likely to still
 //     matter than one touched once and never again.
-const RECENCY_HALF_LIFE_DAYS = 14;
+export const RECENCY_HALF_LIFE_DAYS = 14;
 
-function scoreFact(fact, now = Date.now()) {
+export function scoreFact(fact: Fact, now: number = Date.now()): number {
     const ageDays = (now - new Date(fact.created_at).getTime()) / 86400_000;
     const recencyDecay = Math.pow(0.5, ageDays / RECENCY_HALF_LIFE_DAYS);
     const frequencyBoost = 1 + Math.log(1 + (fact.access_count || 0));
     return fact.confidence * recencyDecay * frequencyBoost;
 }
-
-module.exports = { scoreFact, RECENCY_HALF_LIFE_DAYS };

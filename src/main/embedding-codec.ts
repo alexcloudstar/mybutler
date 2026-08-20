@@ -1,4 +1,4 @@
-function encode(vector) {
+function encode(vector: number[]): Buffer {
     const buffer = Buffer.alloc(vector.length * 4);
     for (let i = 0; i < vector.length; i++) {
         buffer.writeFloatLE(vector[i], i * 4);
@@ -6,7 +6,7 @@ function encode(vector) {
     return buffer;
 }
 
-function decode(buffer) {
+function decode(buffer: Buffer): number[] {
     const count = buffer.length / 4;
     const vector = new Array(count);
     for (let i = 0; i < count; i++) {
@@ -15,4 +15,4 @@ function decode(buffer) {
     return vector;
 }
 
-module.exports = { encode, decode };
+export { encode, decode };

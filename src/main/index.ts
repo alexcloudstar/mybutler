@@ -1,24 +1,27 @@
-const { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage } = require('electron');
-const path = require('path');
+import { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage } from 'electron';
+import type { MenuItemConstructorOptions, IpcMainInvokeEvent } from 'electron';
+import path from 'path';
+import type Database from 'better-sqlite3';
 
-const { openDatabase, DB_PATH } = require('./db');
-const { answerQuery } = require('./query');
-const { CoreMemory } = require('./core-memory');
-const { extractAndStoreFacts } = require('./memory-writer');
+import { openDatabase, DB_PATH } from './db';
+import { answerQuery } from './query';
+import { CoreMemory } from './core-memory';
+import { extractAndStoreFacts } from './memory-writer';
+import type { Fact, ConversationTurn } from './types';
 
 const CORE_MEMORY_CAPACITY = 100;
 
-let db;
-let coreMemory;
-let tray;
-let queryWindow = null;
+let db: Database.Database;
+let coreMemory: CoreMemory;
+let tray: Tray;
+let queryWindow: BrowserWindow | null = null;
 
-function statusText() {
-    const factCount = db.prepare('SELECT COUNT(*) AS c FROM facts').get().c;
+function statusText(): string {
+    const factCount = db.prepare<unknown[], { c: number }>('SELECT COUNT(*) AS c FROM facts').get()!.c;
     return [`Facts remembered: ${factCount}`].join('\n');
 }
 
-function openQueryWindow() {
+function openQueryWindow(): void {
     if (queryWindow) {
         queryWindow.focus();
         return;
@@ -57,8 +60,8 @@ function openQueryWindow() {
     });
 }
 
-function rebuildTrayMenu() {
-    const items = [
+function rebuildTrayMenu(): void {
+    const items: MenuItemConstructorOptions[] = [
         { label: statusText(), enabled: false },
         { type: 'separator' },
         { label: 'Ask...', click: openQueryWindow },
@@ -76,7 +79,7 @@ app.whenReady().then(async () => {
     db = openDatabase();
     console.log(`[butler] database at ${DB_PATH}`);
 
-    const existingFacts = db.prepare('SELECT * FROM facts').all();
+    const existingFacts = db.prepare<unknown[], Fact>('SELECT * FROM facts').all();
     coreMemory = CoreMemory.fromFacts(existingFacts, CORE_MEMORY_CAPACITY);
     console.log(`[butler] core memory: ${coreMemory.size()} fact(s) loaded`);
 
@@ -84,7 +87,7 @@ app.whenReady().then(async () => {
     tray.setTitle('🎩');
     rebuildTrayMenu();
 
-    ipcMain.handle('run-query', async (event, question, history) => {
+    ipcMain.handle('run-query', async (event: IpcMainInvokeEvent, question: string, history: ConversationTurn[]) => {
         const result = await answerQuery(db, coreMemory, question, history);
         // Fire-and-forget: extraction is a write-path concern and must
         // never add latency to the answer the user is actually waiting
@@ -103,9 +106,11 @@ app.whenReady().then(async () => {
     setInterval(rebuildTrayMenu, 15000);
 });
 
-app.on('window-all-closed', (event) => {
-    // Menu-bar app: stay alive with no windows open.
-    event.preventDefault();
+app.on('window-all-closed', () => {
+    // Menu-bar app: stay alive with no windows open. Electron's
+    // window-all-closed listener takes no event and has no preventable
+    // default here — merely having a listener registered is what
+    // suppresses the automatic quit-on-last-window-closed behavior.
 });
 
 app.on('before-quit', () => {

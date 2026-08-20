@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "description": "Local-first personal assistant: ask anything privately, with a self-weighting local memory.",
   "private": true,
-  "main": "src/main/index.js",
+  "main": "dist/main/index.js",
   "scripts": {
-    "start": "electron .",
+    "build": "tsc && node -e \"require('fs').copyFileSync('src/main/query-window.html', 'dist/main/query-window.html')\"",
+    "watch": "tsc -w",
+    "start": "bun run build && electron .",
     "postinstall": "electron-rebuild -f -w better-sqlite3"
   },
   "dependencies": {
@@ -13,7 +15,10 @@
     "sqlite-vec": "0.1.9"
   },
   "devDependencies": {
+    "@electron/rebuild": "3.7.1",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "26.2.0",
     "electron": "33.2.1",
-    "@electron/rebuild": "3.7.1"
+    "typescript": "7.0.2"
   }
 }

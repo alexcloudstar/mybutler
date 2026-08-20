@@ -1,22 +1,30 @@
-const { ipcRenderer } = require('electron');
+import { ipcRenderer } from 'electron';
 
-const inputRow = document.getElementById('input-row');
-const questionInput = document.getElementById('question');
-const askButton = document.getElementById('ask');
-const thread = document.getElementById('thread');
-const idlePlaceholder = document.getElementById('idle-placeholder');
-const clearButton = document.getElementById('clear-chat');
+const inputRow = document.getElementById('input-row') as HTMLDivElement;
+const questionInput = document.getElementById('question') as HTMLInputElement;
+const askButton = document.getElementById('ask') as HTMLButtonElement;
+const thread = document.getElementById('thread') as HTMLDivElement;
+const idlePlaceholder = document.getElementById('idle-placeholder') as HTMLDivElement;
+const clearButton = document.getElementById('clear-chat') as HTMLButtonElement;
 
 const ABSTENTION_ANSWER = "I don't know, I have no record of that.";
 
-const CHIP_ICONS = {
+type ChipKind = 'memory' | 'general' | 'empty';
+
+type ConversationTurn = { question: string; answer: string };
+
+type QueryResult = { answer: string; retrievedFacts: string[] };
+
+const CHIP_ICONS: Record<ChipKind, string> = {
     memory: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M8 2L2 5v6l6 3 6-3V5L8 2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 8v5.5M8 8L2.5 5M8 8l5.5-3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
     general: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 5v3.5l2.2 1.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
     empty: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M6 6l4 4M10 6l-4 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>'
 };
 
-const CHIP_STYLES = {
-    memory: { bg: 'color-mix(in oklch, var(--accent) 14%, transparent)', border: 'color-mix(in oklch, var(--accent) 30%, transparent)', text: 'var(--accent)', label: (n) => `from memory · ${n} fact${n === 1 ? '' : 's'}` },
+type ChipStyle = { bg: string; border: string; text: string; label: (n: number) => string };
+
+const CHIP_STYLES: Record<ChipKind, ChipStyle> = {
+    memory: { bg: 'color-mix(in oklch, var(--accent) 14%, transparent)', border: 'color-mix(in oklch, var(--accent) 30%, transparent)', text: 'var(--accent)', label: (n: number) => `from memory · ${n} fact${n === 1 ? '' : 's'}` },
     general: { bg: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.09)', text: 'oklch(68% 0.01 60)', label: () => 'general knowledge' },
     empty: { bg: 'rgba(255,255,255,0.035)', border: 'rgba(255,255,255,0.07)', text: 'oklch(58% 0.01 60)', label: () => 'checked memory · nothing found' }
 };
@@ -24,8 +32,8 @@ const CHIP_STYLES = {
 // In-memory only: cleared on window close/reload, and by the Clear
 // button. Not persisted, and not the same thing as mybutler's actual
 // fact memory (see query.js) — this is just the visible chat log.
-let conversationHistory = [];
-let loadingEl = null;
+let conversationHistory: ConversationTurn[] = [];
+let loadingEl: HTMLDivElement | null = null;
 
 // isAsking blocks a second submission while one is in flight (Enter
 // doesn't check the Ask button's disabled state on its own, so without
@@ -38,13 +46,13 @@ let loadingEl = null;
 let isAsking = false;
 let requestGeneration = 0;
 
-function classify(result) {
+function classify(result: QueryResult): ChipKind {
     if (result.answer.trim() === ABSTENTION_ANSWER) return 'empty';
     if (result.retrievedFacts && result.retrievedFacts.length > 0) return 'memory';
     return 'general';
 }
 
-function buildChip(kind, factCount) {
+function buildChip(kind: ChipKind, factCount: number): HTMLDivElement {
     const style = CHIP_STYLES[kind];
     const chip = document.createElement('div');
     chip.className = 'chip';
@@ -60,7 +68,7 @@ function buildChip(kind, factCount) {
     return chip;
 }
 
-function appendExchange(question, result) {
+function appendExchange(question: string, result: QueryResult): void {
     idlePlaceholder.style.display = 'none';
 
     const exchange = document.createElement('div');
@@ -82,7 +90,7 @@ function appendExchange(question, result) {
     thread.scrollTop = thread.scrollHeight;
 }
 
-function showLoading() {
+function showLoading(): void {
     loadingEl = document.createElement('div');
     loadingEl.className = 'loading-block';
     loadingEl.innerHTML = `
@@ -95,14 +103,14 @@ function showLoading() {
     thread.scrollTop = thread.scrollHeight;
 }
 
-function clearLoading() {
+function clearLoading(): void {
     if (loadingEl) {
         loadingEl.remove();
         loadingEl = null;
     }
 }
 
-function clearChat() {
+function clearChat(): void {
     requestGeneration++; // invalidate any in-flight request
     isAsking = false;
     conversationHistory = [];
@@ -112,11 +120,11 @@ function clearChat() {
     updateAskEnabled();
 }
 
-function updateAskEnabled() {
+function updateAskEnabled(): void {
     askButton.disabled = isAsking || questionInput.value.trim().length === 0;
 }
 
-async function ask() {
+async function ask(): Promise<void> {
     if (isAsking) return;
     const question = questionInput.value.trim();
     if (!question) return;
@@ -128,7 +136,7 @@ async function ask() {
     showLoading();
 
     try {
-        const result = await ipcRenderer.invoke('run-query', question, conversationHistory);
+        const result = (await ipcRenderer.invoke('run-query', question, conversationHistory)) as QueryResult;
         if (myGeneration !== requestGeneration) return; // chat was cleared while this was in flight
         clearLoading();
         appendExchange(question, result);
@@ -136,7 +144,8 @@ async function ask() {
     } catch (err) {
         if (myGeneration !== requestGeneration) return;
         clearLoading();
-        appendExchange(question, { answer: `Something went wrong: ${err.message}`, retrievedFacts: [] });
+        const message = err instanceof Error ? err.message : String(err);
+        appendExchange(question, { answer: `Something went wrong: ${message}`, retrievedFacts: [] });
     } finally {
         if (myGeneration === requestGeneration) {
             isAsking = false;
@@ -148,14 +157,14 @@ async function ask() {
 questionInput.addEventListener('input', updateAskEnabled);
 questionInput.addEventListener('focus', () => inputRow.classList.add('is-focused'));
 questionInput.addEventListener('blur', () => inputRow.classList.remove('is-focused'));
-questionInput.addEventListener('keydown', (e) => {
+questionInput.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Enter') ask();
     if (e.key === 'Escape') window.close();
 });
 askButton.addEventListener('click', ask);
 clearButton.addEventListener('click', clearChat);
 
-document.addEventListener('keydown', (e) => {
+document.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape' && document.activeElement !== questionInput) window.close();
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
