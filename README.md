@@ -8,7 +8,8 @@ mybutler is a local-first AI assistant that lives in your menu bar. It answers t
 
 ## Demo
 
-[![mybutler demo: asking a question in the Ask window](https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler-poster.jpg)](https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler.mp4)
+<video src="https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler.mp4" controls muted poster="https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler-poster.jpg">
+</video>
 
 ## The problem with every other AI assistant
 
