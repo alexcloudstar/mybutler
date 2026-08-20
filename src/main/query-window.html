@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: -apple-system, sans-serif; margin: 0; padding: 16px; background: #1e1e1e; color: #eee; }
+  #question { width: 100%; box-sizing: border-box; padding: 8px; font-size: 14px; }
+  #ask { margin-top: 8px; padding: 6px 14px; }
+  #answer { margin-top: 16px; white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
+  #status { margin-top: 8px; font-size: 11px; color: #888; }
+</style>
+</head>
+<body>
+  <input id="question" type="text" placeholder="Ask what butler remembers..." autofocus />
+  <button id="ask">Ask</button>
+  <div id="status"></div>
+  <div id="answer"></div>
+  <script src="query-window-renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "name": "butler",
+  "version": "0.1.0",
+  "description": "Local-first personal assistant: ask anything privately, with a self-weighting local memory.",
+  "private": true,
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "electron-rebuild -f -w better-sqlite3"
+  },
+  "dependencies": {
+    "active-win": "8.2.1",
+    "better-sqlite3": "11.8.1",
+    "sqlite-vec": "0.1.9",
+    "tesseract.js": "5.1.1"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "@electron/rebuild": "3.7.1"
+  },
+  "trustedDependencies": [
+    "active-win"
+  ]
+}
