@@ -52,10 +52,13 @@ function vectorSearch(db: Database.Database, queryEmbedding: number[], limit: nu
 
 function recordAccess(db: Database.Database, coreMemory: CoreMemory | null, factId: number): void {
     const now = new Date().toISOString();
-    db.prepare(`UPDATE facts SET access_count = access_count + 1, last_accessed_at = ? WHERE id = ?`).run(now, factId);
     if (coreMemory) {
-        const updated = db.prepare<[number], Fact>(`SELECT * FROM facts WHERE id = ?`).get(factId);
+        const updated = db.prepare<[string, number], Fact>(`
+            UPDATE facts SET access_count = access_count + 1, last_accessed_at = ? WHERE id = ? RETURNING *
+        `).get(now, factId);
         if (updated) coreMemory.upsert(updated);
+    } else {
+        db.prepare(`UPDATE facts SET access_count = access_count + 1, last_accessed_at = ? WHERE id = ?`).run(now, factId);
     }
 }
 

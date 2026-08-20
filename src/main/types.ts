@@ -24,4 +24,5 @@ export type QueryResult = {
     retrievedFacts: string[];
     retrievalMs: number;
     totalMs: number;
+    abstained: boolean;
 };

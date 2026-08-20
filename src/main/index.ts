@@ -1,9 +1,10 @@
-import { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage } from 'electron';
+import { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage, dialog } from 'electron';
 import type { MenuItemConstructorOptions, IpcMainInvokeEvent } from 'electron';
 import path from 'path';
 import type Database from 'better-sqlite3';
 
 import { openDatabase, DB_PATH } from './db';
+import { logger } from './logger';
 import { answerQuery } from './query';
 import { CoreMemory } from './core-memory';
 import { extractAndStoreFacts } from './memory-writer';
@@ -43,8 +44,9 @@ function openQueryWindow(): void {
         hasShadow: false,
         resizable: false,
         webPreferences: {
-            nodeIntegration: true,
-            contextIsolation: false
+            preload: path.join(__dirname, 'preload.js'),
+            contextIsolation: true,
+            nodeIntegration: false
         }
     });
     // No setAlwaysOnTop here: a newly created/shown window is already the
@@ -72,38 +74,44 @@ function rebuildTrayMenu(): void {
 }
 
 app.whenReady().then(async () => {
-    if (process.platform === 'darwin') {
-        app.dock.hide();
+    try {
+        if (process.platform === 'darwin') {
+            app.dock.hide();
+        }
+
+        db = openDatabase();
+        logger.info(`[butler] database at ${DB_PATH}`);
+
+        const existingFacts = db.prepare<unknown[], Fact>('SELECT * FROM facts').all();
+        coreMemory = CoreMemory.fromFacts(existingFacts, CORE_MEMORY_CAPACITY);
+        logger.info(`[butler] core memory: ${coreMemory.size()} fact(s) loaded`);
+
+        tray = new Tray(nativeImage.createEmpty());
+        tray.setTitle('🎩');
+        rebuildTrayMenu();
+
+        ipcMain.handle('run-query', async (event: IpcMainInvokeEvent, question: string, history: ConversationTurn[]) => {
+            const result = await answerQuery(db, coreMemory, question, history);
+            // Fire-and-forget: extraction is a write-path concern and must
+            // never add latency to the answer the user is actually waiting
+            // on. Errors are logged inside extractAndStoreFacts itself, not
+            // swallowed silently and not allowed to surface as a broken
+            // answer for a request that already succeeded.
+            extractAndStoreFacts(db, coreMemory, question).then((stored) => {
+                if (stored > 0) {
+                    logger.info(`[memory] stored ${stored} new fact(s) from this message`);
+                    rebuildTrayMenu();
+                }
+            }).catch((err) => logger.error('[memory] extraction pipeline failed:', err));
+            return result;
+        });
+
+        setInterval(rebuildTrayMenu, 15000);
+    } catch (err) {
+        logger.error('[butler] startup failed:', err);
+        dialog.showErrorBox('mybutler failed to start', err instanceof Error ? err.message : String(err));
+        app.quit();
     }
-
-    db = openDatabase();
-    console.log(`[butler] database at ${DB_PATH}`);
-
-    const existingFacts = db.prepare<unknown[], Fact>('SELECT * FROM facts').all();
-    coreMemory = CoreMemory.fromFacts(existingFacts, CORE_MEMORY_CAPACITY);
-    console.log(`[butler] core memory: ${coreMemory.size()} fact(s) loaded`);
-
-    tray = new Tray(nativeImage.createEmpty());
-    tray.setTitle('🎩');
-    rebuildTrayMenu();
-
-    ipcMain.handle('run-query', async (event: IpcMainInvokeEvent, question: string, history: ConversationTurn[]) => {
-        const result = await answerQuery(db, coreMemory, question, history);
-        // Fire-and-forget: extraction is a write-path concern and must
-        // never add latency to the answer the user is actually waiting
-        // on. Errors are logged inside extractAndStoreFacts itself, not
-        // swallowed silently and not allowed to surface as a broken
-        // answer for a request that already succeeded.
-        extractAndStoreFacts(db, coreMemory, question).then((stored) => {
-            if (stored > 0) {
-                console.log(`[memory] stored ${stored} new fact(s) from this message`);
-                rebuildTrayMenu();
-            }
-        }).catch((err) => console.error('[memory] extraction pipeline failed:', err));
-        return result;
-    });
-
-    setInterval(rebuildTrayMenu, 15000);
 });
 
 app.on('window-all-closed', () => {

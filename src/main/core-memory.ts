@@ -105,11 +105,6 @@ export class CoreMemory {
         }
     }
 
-    /** All facts currently in the core set, highest score first. */
-    topFacts(): Fact[] {
-        return [...this.heap].sort((a, b) => b.score - a.score).map((entry) => entry.fact);
-    }
-
     /** Rebuild from scratch — call once at startup against the DB. */
     static fromFacts(facts: Fact[], capacity: number = 100): CoreMemory {
         const core = new CoreMemory(capacity);

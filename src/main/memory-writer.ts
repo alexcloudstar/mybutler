@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 
 import { CoreMemory } from './core-memory';
 import { encode } from './embedding-codec';
+import { logger } from './logger';
 import { generate, embed } from './ollama';
 import { scoreFact } from './scoring';
 import { Fact } from './types';
@@ -60,9 +61,13 @@ function parseFacts(raw: string): ExtractedFact[] {
         if (Object.keys(obj).length === 0) return [];
         const arrayValue = Object.values(obj).find((v) => Array.isArray(v));
         if (arrayValue) return arrayValue as ExtractedFact[];
-        if ('entity' in obj && 'claim' in obj) return [obj as unknown as ExtractedFact];
+        if ('entity' in obj && 'claim' in obj && 'confidence' in obj) return [obj as unknown as ExtractedFact];
     }
     throw new Error(`Model response had no array field or fact shape: ${trimmed.slice(0, 200)}`);
+}
+
+function isValidExtractedFact(fact: ExtractedFact): boolean {
+    return Boolean(fact.entity) && Boolean(fact.claim) && typeof fact.confidence === 'number' && !Number.isNaN(fact.confidence);
 }
 
 function pruneToCapacity(db: Database.Database, coreMemory: CoreMemory | null, maxFacts: number): number {
@@ -101,9 +106,9 @@ export async function extractAndStoreFacts(db: Database.Database, coreMemory: Co
     let facts: ExtractedFact[];
     try {
         const raw = await generate({ prompt: extractionPrompt(userMessage), jsonSchema: extractedFactsSchema(), think: false });
-        facts = parseFacts(raw);
+        facts = parseFacts(raw).filter(isValidExtractedFact);
     } catch (err) {
-        console.error('[memory] extraction failed:', err instanceof Error ? err.message : String(err));
+        logger.error('[memory] extraction failed:', err);
         return 0;
     }
 
@@ -115,11 +120,23 @@ export async function extractAndStoreFacts(db: Database.Database, coreMemory: Co
     `);
     const insertVector = db.prepare<[bigint, Buffer]>(`INSERT INTO vec_facts (fact_id, embedding) VALUES (?, ?)`);
 
+    // Embedding is the only part of this loop that's actually I/O (an
+    // HTTP round trip to Ollama), so it's the only part worth running
+    // concurrently — the DB writes below stay sequential since
+    // better-sqlite3 is synchronous anyway. allSettled keeps one bad
+    // embedding from taking down the rest of the batch.
+    const embedded = await Promise.allSettled(
+        facts.map(async (extracted) => ({ extracted, embedding: await embed(`${extracted.entity}: ${extracted.claim}`) }))
+    );
+
     let stored = 0;
-    for (const extracted of facts) {
-        if (!extracted.entity || !extracted.claim) continue;
+    for (const result of embedded) {
+        if (result.status === 'rejected') {
+            logger.error('[memory] failed to embed fact:', result.reason);
+            continue;
+        }
+        const { extracted, embedding } = result.value;
         try {
-            const embedding = await embed(`${extracted.entity}: ${extracted.claim}`);
             const encoded = encode(embedding);
             const createdAt = new Date().toISOString();
             const confidence = Math.min(Math.max(extracted.confidence, 0), 1);
@@ -140,13 +157,13 @@ export async function extractAndStoreFacts(db: Database.Database, coreMemory: Co
             if (coreMemory) coreMemory.upsert(factRow);
             stored++;
         } catch (err) {
-            console.error('[memory] failed to store fact:', err instanceof Error ? err.message : String(err));
+            logger.error('[memory] failed to store fact:', err);
         }
     }
 
     const evicted = pruneToCapacity(db, coreMemory, maxFacts);
     if (evicted > 0) {
-        console.log(`[memory] evicted ${evicted} lowest-scoring fact(s), over the ${maxFacts}-fact cap`);
+        logger.info(`[memory] evicted ${evicted} lowest-scoring fact(s), over the ${maxFacts}-fact cap`);
     }
 
     return stored;

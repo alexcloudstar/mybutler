@@ -1,5 +1,3 @@
-import { ipcRenderer } from 'electron';
-
 const inputRow = document.getElementById('input-row') as HTMLDivElement;
 const questionInput = document.getElementById('question') as HTMLInputElement;
 const askButton = document.getElementById('ask') as HTMLButtonElement;
@@ -7,13 +5,17 @@ const thread = document.getElementById('thread') as HTMLDivElement;
 const idlePlaceholder = document.getElementById('idle-placeholder') as HTMLDivElement;
 const clearButton = document.getElementById('clear-chat') as HTMLButtonElement;
 
-const ABSTENTION_ANSWER = "I don't know, I have no record of that.";
-
 type ChipKind = 'memory' | 'general' | 'empty';
 
 type ConversationTurn = { question: string; answer: string };
 
-type QueryResult = { answer: string; retrievedFacts: string[] };
+type QueryResult = { answer: string; retrievedFacts: string[]; abstained: boolean };
+
+interface Window {
+    butler: {
+        runQuery(question: string, history: ConversationTurn[]): Promise<QueryResult>;
+    };
+}
 
 const CHIP_ICONS: Record<ChipKind, string> = {
     memory: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none"><path d="M8 2L2 5v6l6 3 6-3V5L8 2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 8v5.5M8 8L2.5 5M8 8l5.5-3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
@@ -47,7 +49,7 @@ let isAsking = false;
 let requestGeneration = 0;
 
 function classify(result: QueryResult): ChipKind {
-    if (result.answer.trim() === ABSTENTION_ANSWER) return 'empty';
+    if (result.abstained) return 'empty';
     if (result.retrievedFacts && result.retrievedFacts.length > 0) return 'memory';
     return 'general';
 }
@@ -136,7 +138,7 @@ async function ask(): Promise<void> {
     showLoading();
 
     try {
-        const result = (await ipcRenderer.invoke('run-query', question, conversationHistory)) as QueryResult;
+        const result = await window.butler.runQuery(question, conversationHistory);
         if (myGeneration !== requestGeneration) return; // chat was cleared while this was in flight
         clearLoading();
         appendExchange(question, result);
@@ -145,7 +147,11 @@ async function ask(): Promise<void> {
         if (myGeneration !== requestGeneration) return;
         clearLoading();
         const message = err instanceof Error ? err.message : String(err);
-        appendExchange(question, { answer: `Something went wrong: ${message}`, retrievedFacts: [] });
+        // Ollama down is common enough (not installed, forgot to start it)
+        // that it gets its own clean message instead of the generic
+        // "Something went wrong" wrapper — see ollama.ts's post() helper.
+        const answer = message.includes("Ollama isn't running") ? "Ollama isn't running. Start it, then try again." : `Something went wrong: ${message}`;
+        appendExchange(question, { answer, retrievedFacts: [], abstained: false });
     } finally {
         if (myGeneration === requestGeneration) {
             isAsking = false;

@@ -1,3 +1,5 @@
+import { logger } from './logger';
+
 const BASE_URL = 'http://localhost:11434';
 const REASONING_MODEL = 'qwen3:14b';
 const EMBEDDING_MODEL = 'nomic-embed-text';
@@ -24,6 +26,24 @@ type GenerateBody = {
     options: { num_ctx: number };
     format?: object;
 };
+
+// fetch() rejects with a generic "fetch failed" TypeError when nothing is
+// listening on the port at all (Ollama not installed/not running) — that's
+// indistinguishable from any other network hiccup unless we catch it here
+// and say what's actually going on, since callers just surface err.message
+// straight to the user.
+async function post(path: string, body: unknown): Promise<Response> {
+    try {
+        return await fetch(`${BASE_URL}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+    } catch (err) {
+        logger.error(`[ollama] request to ${path} failed:`, err);
+        throw new Error("Ollama isn't running. Start it, then try again.");
+    }
+}
 
 /**
  * `think` controls qwen3's hybrid reasoning mode. For structured
@@ -53,11 +73,7 @@ async function generate({ prompt, model = REASONING_MODEL, jsonSchema = null, th
         body.format = jsonSchema;
     }
 
-    const response = await fetch(`${BASE_URL}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-    });
+    const response = await post('/api/generate', body);
     if (!response.ok) {
         throw new Error(`Ollama HTTP error: ${response.status}`);
     }
@@ -69,11 +85,7 @@ async function generate({ prompt, model = REASONING_MODEL, jsonSchema = null, th
 }
 
 async function embed(text: string, model: string = EMBEDDING_MODEL): Promise<number[]> {
-    const response = await fetch(`${BASE_URL}/api/embeddings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, prompt: text })
-    });
+    const response = await post('/api/embeddings', { model, prompt: text });
     if (!response.ok) {
         throw new Error(`Ollama HTTP error: ${response.status}`);
     }

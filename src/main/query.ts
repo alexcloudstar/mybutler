@@ -11,6 +11,14 @@ const MAX_HISTORY_TURNS = 6;
 // for a packaged/distributed build. No separate env var to configure.
 const IS_DEV = !app.isPackaged;
 
+// A short, unnatural token is far more reliable for the model to
+// reproduce verbatim than a full English sentence (which invites
+// paraphrasing/punctuation drift). Abstention is detected against this
+// marker, then swapped for the user-facing sentence below — so the
+// renderer never has to guess at wording, it just reads `abstained`.
+const ABSTENTION_MARKER = '[[NO_RECORD]]';
+export const ABSTENTION_ANSWER = "I don't know, I have no record of that.";
+
 function formatHistory(history: ConversationTurn[] | undefined): string {
     if (!history || history.length === 0) return '(no earlier turns in this conversation)';
     return history
@@ -32,7 +40,7 @@ Current question: ${question}
 
 Rules:
 - If the current question is about the user's own personal facts/history (something you'd only know by remembering it) and a fact above clearly and specifically states that answer about the user (not about someone else with a different name), answer directly using only that fact — no outside knowledge, no speculation, and no assuming a third party's fact applies to the user.
-- If the current question is about the user's own personal facts/history and no fact above clearly and specifically answers it about the user, respond with exactly this sentence and nothing else: "I don't know, I have no record of that."
+- If the current question is about the user's own personal facts/history and no fact above clearly and specifically answers it about the user, respond with exactly this token and nothing else: ${ABSTENTION_MARKER}
 - If the current question is general conversation, a greeting, or something answerable from general knowledge (not about the user's personal history), respond normally and helpfully, like any assistant would. An empty memory does not mean you can't talk — it means you don't know anything about the user yet.
 - Use the recent conversation only to understand what the current question is actually asking (pronouns, "the second one", follow-ups) — never to invent facts about the user that aren't in the memory list above.
 - The "[confidence X%, recorded ...]" tags after each fact are for your own internal grounding only.${IS_DEV ? ' You may mention a fact\'s confidence or recorded date in your answer if it helps the user understand how sure you are (dev mode is on).' : ' Never repeat them, or any percentage/timestamp, in your answer to the user — speak naturally, the way a person recalling something would.'}`;
@@ -61,7 +69,11 @@ export async function answerQuery(
     // ran before this decision is made.
     const needsReasoning = retrieved.length > 0;
     const raw = await generate({ prompt, think: needsReasoning });
-    const answer = raw.trim();
+    const trimmed = raw.trim();
+    // Tolerate the model wrapping the marker in quotes, since that's the
+    // only realistic deviation for a token this short and unnatural.
+    const abstained = trimmed.replace(/^["'\s]+|["'\s]+$/g, '') === ABSTENTION_MARKER;
+    const answer = abstained ? ABSTENTION_ANSWER : trimmed;
     const totalMs = Date.now() - start;
 
     return {
@@ -69,6 +81,7 @@ export async function answerQuery(
         answer,
         retrievedFacts: retrieved.map((r) => `${r.fact.entity}: ${r.fact.claim}`),
         retrievalMs,
-        totalMs
+        totalMs,
+        abstained
     };
 }
