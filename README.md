@@ -4,6 +4,10 @@
 
 mybutler is a local-first AI assistant that lives in your menu bar. It answers through a local model running on your own machine via [Ollama](https://ollama.com), and it never sends a single question anywhere else.
 
+## Demo
+
+[![mybutler demo: asking a question in the Ask window](https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler-poster.jpg)](https://alexcloudstar.github.io/mybutler-website/assets/ask-my-butler.mp4)
+
 ## The problem with every other AI assistant
 
 ChatGPT, Claude's desktop app, Gemini: all of them are somebody else's server. Every question you ask leaves your machine the moment you hit enter. You need an account. You hit rate limits on the free tier. Your data becomes part of a product you don't control.
